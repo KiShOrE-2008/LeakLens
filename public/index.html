@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>LeakLens: find hidden water leaks</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 3c6 8 9 12 9 17a9 9 0 0 1-18 0c0-5 3-9 9-17z' fill='%230b6fa4'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>LeakLens</h1>
+    <p class="place">T. Nagar, Chennai</p>
+    <p class="status" id="header-alert-text" role="status"></p>
+    <div class="clock">
+      <span id="sim-clock">02:39</span>
+      <div class="switch" role="group" aria-label="Time of day">
+        <button type="button" id="night-btn" aria-pressed="true">Night</button>
+        <button type="button" id="day-btn" aria-pressed="false">Day</button>
+      </div>
+      <button type="button" class="btn" id="toggle-sim-btn">Pause</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="main-grid">
+      <section aria-label="Pipe map">
+        <div class="tools">
+          <label>Leak size
+            <select id="severity-select">
+              <option value="low">Small</option>
+              <option value="medium" selected>Medium</option>
+              <option value="high">Large</option>
+            </select>
+          </label>
+          <button type="button" class="btn" id="simulate-theft-btn">Add illegal tap</button>
+          <button type="button" class="btn" id="spoof-packet-btn" title="Each click tries a different attack: made-up signature, stolen key, old packet sent again">Send fake packet</button>
+          <label class="check"><input type="checkbox" id="toggle-truth" checked /> Show real leak spot</label>
+        </div>
+
+        <div class="map-stage" id="map-stage">
+          <svg id="network-svg" viewBox="0 0 760 460" role="img" aria-label="Map of the water pipes in T. Nagar with 9 sensors">
+            <g id="street-layer"></g>
+            <g id="supply-layer"></g>
+            <g id="branch-layer"></g>
+            <g id="pipes-layer"></g>
+            <g id="waves-layer"></g>
+            <g id="markers-layer"></g>
+            <g id="nodes-layer"></g>
+          </svg>
+          <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+          <div class="zoom">
+            <button type="button" id="zoom-in-btn" aria-label="Zoom in">+</button>
+            <button type="button" id="zoom-out-btn" aria-label="Zoom out">−</button>
+            <button type="button" id="zoom-reset-btn">Reset</button>
+          </div>
+        </div>
+
+        <p class="map-help" id="map-hover-readout">Click any pipe to add a leak.</p>
+        <ul class="legend">
+          <li><i class="key key-node"></i>Sensor</li>
+          <li><i class="key key-raised"></i>Louder than usual</li>
+          <li><i class="key key-leak"></i>Hears a leak</li>
+          <li><i class="key key-real"></i>Real leak spot</li>
+          <li><i class="key key-meter"></i>Flow meter</li>
+        </ul>
+      </section>
+
+      <section class="answer" aria-label="Result">
+        <div class="choices hidden" id="leak-picker" role="group" aria-label="Choose a leak"></div>
+
+        <div id="alert-card-container">
+          <p class="answer-where" id="alert-title"></p>
+          <h2 id="metric-location"></h2>
+          <p class="answer-hint" id="alert-hint"></p>
+
+          <dl class="facts">
+            <div><dt>Water lost</dt><dd id="metric-loss"></dd></div>
+            <div><dt>Found at</dt><dd id="metric-detected"></dd></div>
+            <div id="gps-row"><dt>Position</dt><dd id="metric-gps"></dd></div>
+            <div id="accuracy-row"><dt>Distance from real spot</dt><dd id="metric-accuracy"></dd></div>
+          </dl>
+
+          <h3>Confidence <span id="confidence-pct"></span></h3>
+          <ul class="signals" id="signal-list"></ul>
+
+          <div class="theft-note hidden" id="theft-note">
+            <strong id="theft-note-title"></strong>
+            <span id="theft-note-detail"></span>
+          </div>
+
+          <div class="actions">
+            <button type="button" class="btn btn-primary" id="mark-repaired-btn">Mark repaired</button>
+            <button type="button" class="btn" id="repair-all-btn">Repair all</button>
+          </div>
+        </div>
+
+        <div id="no-alert-state" class="hidden">
+          <h2>No leaks</h2>
+          <p class="answer-hint">Click any pipe on the map to add one.</p>
+        </div>
+      </section>
+    </div>
+
+    <section class="details" aria-label="Details">
+      <div class="tabs" id="tabs" role="tablist">
+        <button type="button" role="tab" id="tab-water" aria-controls="panel-water" aria-selected="true">Water meters</button>
+        <button type="button" role="tab" id="tab-sound" aria-controls="panel-sound" aria-selected="false" tabindex="-1">How it was located</button>
+        <button type="button" role="tab" id="tab-sensors" aria-controls="panel-sensors" aria-selected="false" tabindex="-1">Sensors</button>
+        <button type="button" role="tab" id="tab-pipes" aria-controls="panel-pipes" aria-selected="false" tabindex="-1">Pipes to replace</button>
+        <button type="button" role="tab" id="tab-log" aria-controls="panel-log" aria-selected="false" tabindex="-1">Security log</button>
+      </div>
+
+      <div role="tabpanel" id="panel-water" aria-labelledby="tab-water">
+        <div class="two-col">
+          <div>
+            <div class="gauge-row" id="gauge-row"></div>
+            <p class="note">The needle shows water flowing in. The blue mark shows water used by homes. The gap between them is missing water.</p>
+          </div>
+          <div>
+            <h3 id="mnf-heading">Flow into the zone</h3>
+            <div class="chart"><canvas id="mnf-canvas" aria-label="Flow into the zone compared with normal use"></canvas></div>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Meter</th><th>Water in</th><th>Used by homes</th><th>Missing</th><th>Allowed gap</th><th>Result</th></tr>
+            </thead>
+            <tbody id="branch-balance-tbody"></tbody>
+          </table>
+        </div>
+        <p class="note">Home meters read about 2% low, so a small gap is normal. Click a branch to see it on the map.</p>
+      </div>
+
+      <div role="tabpanel" id="panel-sound" aria-labelledby="tab-sound" hidden>
+        <p class="lead">The leak sound reaches the nearer sensor first. Sliding one recording over the other shows how much earlier, and that gives the distance.</p>
+        <div class="chart"><canvas id="correlation-canvas" aria-label="Match between the two sensor recordings"></canvas></div>
+        <p class="formula" id="correlation-formula"></p>
+      </div>
+
+      <div role="tabpanel" id="panel-sensors" aria-labelledby="tab-sensors" hidden>
+        <div class="choices" id="node-selector" role="group" aria-label="Choose a sensor"></div>
+        <p class="lead"><strong id="score-heading"></strong> <span id="node-street-meta"></span>. <span id="score-current-readout"></span>. <span id="node-pressure-meta"></span>.</p>
+        <div class="chart"><canvas id="score-canvas" aria-label="Sound level over time"></canvas></div>
+        <p class="note">Sound is compared with the pipe's normal quiet level. Three readings in a row above 1.5 times raise an alert.</p>
+      </div>
+
+      <div role="tabpanel" id="panel-pipes" aria-labelledby="tab-pipes" hidden>
+        <label class="check"><input type="checkbox" id="toggle-risk" /> Colour the map by risk</label>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Pipe</th><th>Material</th><th>Age</th><th>Past leaks</th><th>Risk score</th><th>Risk</th></tr>
+            </thead>
+            <tbody id="risk-priority-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div role="tabpanel" id="panel-log" aria-labelledby="tab-log" hidden>
+        <p class="lead"><span id="spoof-counter"></span> Each sensor and meter signs its alerts with its own key.</p>
+        <ul class="packet-log" id="packet-log"></ul>
+      </div>
+    </section>
+  </main>
+
+  <footer>Prototype for FutureX 2026, Chennai Institute of Technology. The streets are real. The pipes, sensors and readings are simulated, and the lake is not drawn to scale.</footer>
+
+  <script src="map-data.js" defer></script>
+  <script src="app.js" defer></script>
+</body>
+</html>
