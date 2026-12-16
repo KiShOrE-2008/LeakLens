@@ -3,7 +3,7 @@
 
 **Event:** FutureX 2026 – Innovating for Global Challenges (Skill2Career, Unstop)
 **Theme:** Water Conservation & Resource Management
-**Team:** _Team name_ · _Member 1_ · _Member 2_ · _Member 3_ · _Member 4_
+**Team:** Tux: Sowmiya R (Team Leader), Kishore K V, Priyadarshini K, Madhavi Chitturi
 **Institution:** Chennai Institute of Technology, Department of Information Technology
 
 ---
