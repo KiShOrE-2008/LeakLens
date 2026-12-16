@@ -20,6 +20,14 @@ Open <http://localhost:3000>. It works without an internet connection.
 
 To use another port, run `PORT=8080 npm start`. `npm run dev` restarts the server when `server.js` changes.
 
+## Put it on Vercel
+
+1. Import this repository in Vercel. Leave the build settings as they are, since `vercel.json` sets them.
+2. Add an environment variable named `DEVICE_KEY_SECRET`. Use a long random value, for example from `openssl rand -hex 32`, and do not put it in the repository.
+3. Deploy, then open `/api/health` on your site. It should show `"ok": true`.
+
+Optional: connect an Upstash Redis database to the project from Vercel's Storage tab, then redeploy. Vercel can run several copies of the server, and Redis lets them share the packet numbers already used. Without it, a repeated packet could get through if it reaches a different copy. Made-up signatures and stolen keys are always blocked.
+
 ## Things to try
 
 | Do this | What happens |
@@ -65,7 +73,9 @@ The page plays the part of every device, so the server gives it new device keys 
 ## Project files
 
 ```
-server.js              Web server, device keys and packet checks
+server.js              Web server for running it on a laptop
+lib/telemetry.js       Device keys and packet checks
+api/                   The same checks as Vercel functions
 public/index.html      Dashboard page
 public/app.js          Simulation, leak detection and drawing
 public/map-data.js     Saved street map and pipe routes
