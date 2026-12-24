@@ -32,7 +32,7 @@ Optional: connect an Upstash Redis database to the project from Vercel's Storage
 
 | Do this | What happens |
 |---|---|
-| Open the page | A leak on pipe N2–N5 has already been found, 80 m from N2 |
+| Open the page | A leak on pipe N2–N5 has already been found, about 80 m from N2 |
 | Click any pipe | A leak starts there, and the system finds it after three loud readings |
 | Set the leak size to Small, switch to Day, then click a pipe | Traffic noise usually hides the exact spot, so only the branch is known. Switch to Night to find it |
 | Add illegal tap | Water goes missing but no sensor hears a leak, so it is reported as possible theft |
@@ -58,14 +58,14 @@ Water meters on each branch show how much water goes in and how much homes use. 
 
 ## Results
 
-In simulated night tests with one to five leaks at a time, every leak was found on the correct pipe. The average error was about 1 m and the largest was under 4 m, on pipes 204 to 458 m long. The true speed of sound was varied by up to 2% per pipe.
+In simulated night tests with one to five leaks at a time, every leak was found on the correct pipe. The average error was about 3 m, 95% of leaks were within 8 m, and the largest error was 15 m, on the longest pipe (458 m). The dashboard shows the expected range for each leak, such as "to within about 5 m". The tests allow for two real sources of error: each pipe carries sound up to 5% faster or slower than the assumed 1,250 m/s, and the two sensors' clocks differ by about 3 ms.
 
 These numbers come from simulated data. Accuracy on real pipes has not been measured.
 
 ## What is real and what is simulated
 
 - **Real:** the streets, buildings and parks, and the calculations (cross-correlation, distance, confidence, water balance, and signing and checking packets).
-- **Simulated:** the pipe network, sensors, sound recordings, pressure and flow readings, and leaks. The lake is a symbol and is not to scale.
+- **Simulated:** the pipe network, sensors, sound recordings, pressure and flow readings, and leaks. The water source is a symbol and is not to scale.
 - **Not built yet:** the ESP32 sensors, the TinyML model that would learn each pipe's normal sound, and the LoRa radio link. The prototype uses a fixed normal level instead.
 
 The page plays the part of every device, so the server gives it new device keys each time it opens. In a real system each key would stay on its own device.

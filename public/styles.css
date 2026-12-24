@@ -1125,3 +1125,253 @@ footer {
     transition: none;
   }
 }
+
+
+/* Stage 3 portable kit */
+.kit-node { fill: #f2a900; stroke: #fff; stroke-width: 1.5; }
+.kit-label { font-size: 10px; font-weight: 600; fill: #7a5600; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.key-kit { border-color: #f2a900; background: #f2a900; border-radius: 2px; }
+
+/* 25 km main (Stages 1 and 2) */
+#trunk-svg { display: block; width: 100%; height: auto; margin: 12px 0; }
+.trunk-pipe { stroke: var(--water); stroke-width: 6; stroke-linecap: round; }
+.trunk-section { fill: rgba(196, 48, 28, 0.14); stroke: var(--leak); stroke-dasharray: 4 3; }
+.trunk-logger { fill: #fff; stroke: var(--water); stroke-width: 2; }
+.trunk-logger.is-hit { fill: var(--leak); stroke: var(--leak); }
+.trunk-meter { fill: #fff; stroke: var(--ok); stroke-width: 2; }
+.trunk-stem { stroke: var(--ok); stroke-width: 2; }
+.trunk-real { fill: none; stroke: var(--ink); stroke-width: 2; stroke-dasharray: 3 3; }
+.trunk-est { fill: var(--leak); }
+.trunk-end, .trunk-label { font-size: 12px; font-weight: 600; fill: var(--ink); }
+.trunk-km { font-size: 11px; fill: var(--muted); }
+
+/* Stage tracker: Stage 1 (meters) → Stage 2 (pressure loggers) → Stage 3 (portable kit) */
+.stages {
+  list-style: none;
+  margin: 0 0 18px;
+  padding: 0;
+  display: grid;
+  gap: 0;
+}
+
+.stage {
+  position: relative;
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 10px;
+  padding: 0 0 12px;
+}
+
+.stage:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  left: 12px;
+  top: 26px;
+  bottom: 0;
+  width: 2px;
+  background: var(--line);
+}
+
+.stage.is-done:not(:last-child)::before {
+  background: var(--ok);
+}
+
+.stage-mark {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 2px solid var(--line);
+  background: #fff;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.stage.is-done .stage-mark {
+  border-color: var(--ok);
+  background: var(--ok);
+  color: #fff;
+}
+
+.stage.is-active .stage-mark {
+  border-color: var(--water);
+  color: var(--water);
+}
+
+.stage.is-stop .stage-mark {
+  border-color: var(--warn);
+  color: var(--warn);
+}
+
+.stage-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding-top: 2px;
+}
+
+.stage-title {
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.stage.is-todo .stage-title,
+.stage-detail {
+  color: var(--muted);
+}
+
+.stage-detail {
+  font-size: 0.9rem;
+}
+
+.stage.is-active .stage-detail {
+  color: var(--water);
+  font-weight: 600;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+/* "More scenarios" menu in the map toolbar */
+.menu {
+  position: relative;
+}
+
+.menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu > summary::after {
+  content: " ▾";
+}
+
+.menu-list {
+  position: absolute;
+  z-index: 5;
+  top: calc(100% + 4px);
+  left: 0;
+  display: grid;
+  gap: 6px;
+  min-width: 12rem;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px rgba(20, 37, 46, 0.12);
+}
+
+.menu-list .btn {
+  text-align: left;
+}
+
+/* Views: City main (25 km) and Street zone (T. Nagar) */
+body[data-view="main"] .only-zone,
+body[data-view="zone"] .only-main {
+  display: none !important;
+}
+
+.view-switch {
+  margin-right: auto;
+}
+
+#view-main {
+  padding-bottom: 12px;
+}
+
+#view-main h3 {
+  margin: 18px 0 6px;
+}
+
+/* Supply-aware timeline */
+.supply {
+  margin-bottom: 16px;
+}
+
+.supply-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.supply-head output {
+  font-weight: 700;
+}
+
+.supply-state {
+  font-weight: 600;
+}
+
+.supply-state.is-full { color: var(--ok); }
+.supply-state.is-filling { color: var(--warn); }
+.supply-state.is-empty { color: var(--muted); }
+
+#supply-time-input {
+  display: block;
+  width: 100%;
+  margin: 6px 0 2px;
+  accent-color: var(--water);
+}
+
+.supply-strip {
+  position: relative;
+  height: 30px;
+  background: var(--ground);
+  border-radius: 4px;
+}
+
+.supply-strip span {
+  position: absolute;
+}
+
+.supply-full,
+.supply-fill {
+  top: 0;
+  height: 12px;
+}
+
+.supply-full { background: var(--water); }
+.supply-fill { background: repeating-linear-gradient(135deg, #7fb6d4 0 4px, #cfe3ee 4px 8px); }
+
+.supply-now {
+  top: -3px;
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  background: var(--ink);
+}
+
+.supply-tick {
+  top: 14px;
+  transform: translateX(-50%);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.supply-tick.is-start { transform: none; }
+.supply-tick.is-end { transform: translateX(-100%); }
+
+/* Main view drawings */
+#trunk-section-svg { display: block; width: 100%; height: auto; margin: 4px 0 8px; }
+.trunk-logger.is-asleep { fill: #eef1f2; stroke: #a9b7bc; }
+#trunk-svg.is-empty .trunk-pipe { stroke: #a9c7d8; stroke-dasharray: 10 6; }
+.section-band { fill: rgba(11, 111, 164, 0.14); stroke: var(--water); stroke-dasharray: 3 3; }
+.kit-node.is-used { fill: #a87400; }
+
+/* Larger text on the schematics, which are drawn small in a narrow column */
+#trunk-svg .trunk-km, #trunk-section-svg .trunk-km { font-size: 13px; }
+#trunk-svg .trunk-end, #trunk-svg .trunk-label, #trunk-section-svg .trunk-label { font-size: 14px; }
+#trunk-section-svg .kit-label { font-size: 12px; }

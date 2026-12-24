@@ -1,18 +1,30 @@
 (() => {
   "use strict";
 
-  const SOUND_SPEED_MPS = 1250;
-  const SCORE_THRESHOLD = 1.5;
-  const CONSECUTIVE_REQUIRED = 3;
+  // Wave speed (m/s) and reported leak-hearing range (m) for each pipe material.
+  // Ranges are field-test values (IWA AQUA 2026); real pipes vary with size, soil and pressure.
+  const MATERIAL = {
+    "Ductile Iron": { speed: 1250, rangeM: 99 },
+    "Cast Iron": { speed: 1200, rangeM: 38 },
+    "HDPE / PVC": { speed: 400, rangeM: 16 }
+  };
+  const assumedSpeed = (pipe) => MATERIAL[pipe.material].speed;
+  // Stage 3 portable kit: nodes per kit, and spacing as a multiple of the hearing range.
+  const KIT_SIZE = 8;
+  const KIT_SPACING_FACTOR = 1.6;
   const HISTORY_LENGTH = 24;
-  // Readings to wait for the acoustic rule before alerting on branch balance alone.
-  const BALANCE_ALERT_READINGS = 6;
-  // In daytime the learned baseline is louder, so the same leak raises the score less.
+  // Stages 1 and 2 must both look wrong (missing water and low pressure) for this many
+  // readings in a row before a leak is reported, so one odd reading cannot raise an alert.
+  const CONFIRM_READINGS = 3;
+  // In daytime traffic noise is louder, so the kit hears the same leak less clearly.
   const DAY_LEAK_DILUTION = 0.42;
   const CORR_SAMPLE_RATE = 4000;
   const CORR_SAMPLES = 4096;
   // Uncorrelated noise peaks near 0.06 at this length, so 0.1 is a clear match.
   const CORR_MIN_PEAK = 0.1;
+  // Each node captures the PPS (pulse-per-second) edge of its GPS module in an interrupt
+  // and corrects its sample clock every second. 0.1 ms is a cautious typical error.
+  const CLOCK_SYNC_ERROR_SEC = 0.0001;
   // Old home meters read low, so a healthy branch always looks slightly short of water.
   const HOME_METER_ERROR = 0.02;
   // Gap allowed before a branch is flagged: 0.4 L/s, or 3% of the flow when that is more.
@@ -64,7 +76,7 @@
 
   // Each pipe follows its street (MAP.routes), and lengthM is measured along it.
   const PIPES = [
-    { id: "N1-N2", a: "N1", b: "N2", lengthM: 295, street: "Bazullah Rd West",  branch: "A", material: "Ductile Iron", ageYears: 22, pastLeaks: 0 },
+    { id: "N1-N2", a: "N1", b: "N2", lengthM: 295, street: "Bazullah Rd West",  branch: "A", material: "Ductile Iron", ageYears: 22, pastLeaks: 1 },
     { id: "N2-N3", a: "N2", b: "N3", lengthM: 323, street: "Bazullah Rd",       branch: "A", material: "Cast Iron",    ageYears: 34, pastLeaks: 1 },
     { id: "N3-N4", a: "N3", b: "N4", lengthM: 247, street: "Bazullah Rd East",  branch: "A", material: "Ductile Iron", ageYears: 18, pastLeaks: 0 },
     { id: "N1-N7", a: "N1", b: "N7", lengthM: 430, street: "Mambalam High Rd",  branch: "A", material: "Cast Iron",    ageYears: 31, pastLeaks: 1 },
@@ -75,7 +87,7 @@
     { id: "N5-N8", a: "N5", b: "N8", lengthM: 226, street: "North Usman Rd South", branch: "B", material: "Cast Iron", ageYears: 36, pastLeaks: 1 },
     { id: "N6-N9", a: "N6", b: "N9", lengthM: 291, street: "Raghaviah Rd South", branch: "B", material: "Cast Iron",   ageYears: 41, pastLeaks: 2 },
     { id: "N7-N8", a: "N7", b: "N8", lengthM: 314, street: "Nehru St & Vasan St", branch: "B", material: "Cast Iron",  ageYears: 29, pastLeaks: 1 },
-    { id: "N8-N9", a: "N8", b: "N9", lengthM: 418, street: "Nathamuni St",      branch: "B", material: "Ductile Iron", ageYears: 24, pastLeaks: 0 }
+    { id: "N8-N9", a: "N8", b: "N9", lengthM: 418, street: "Nathamuni St",      branch: "B", material: "Ductile Iron", ageYears: 24, pastLeaks: 1 }
   ];
 
   // Schematic supply route, drawn close to the zone. The real lake is far to the west.
@@ -86,21 +98,22 @@
     feeds: { A: "N1", B: "N7" }
   };
 
+  // baseFlowLps is normal use at 2-4 AM, when almost nobody uses water. DAY_EXTRA_USE_LPS is
+  // added in the daytime, shared between the branches.
+  const DAY_EXTRA_USE_LPS = 30.0;
   const BRANCHES = [
-    { id: "A", name: "Branch A, Bazullah Rd", baseFlowLps: 11.0 },
-    { id: "B", name: "Branch B, Usman Rd", baseFlowLps: 7.4 }
+    { id: "A", name: "Branch A, Bazullah Rd", baseFlowLps: 2.2 },
+    { id: "B", name: "Branch B, Usman Rd", baseFlowLps: 1.6 }
   ];
 
   const nodeById = Object.fromEntries(NODES.map((n) => [n.id, n]));
   const pipeById = Object.fromEntries(PIPES.map((p) => [p.id, p]));
 
-  // The simulated pipes do not carry sound at exactly the assumed 1,250 m/s, as in
-  // real life, so located leaks are a metre or two off. N2-N5 matches the worked example.
+  // Real pipes do not carry sound at exactly the textbook speed for their material. It depends
+  // on diameter and wall too, so each simulated pipe is up to 5% faster or slower.
+  const SOUND_SPEED_SPREAD = 0.05;
   const trueSoundSpeed = Object.fromEntries(
-    PIPES.map((p) => [
-      p.id,
-      SOUND_SPEED_MPS * (p.id === "N2-N5" ? 1 : 1 + (Math.random() - 0.5) * 0.04)
-    ])
+    PIPES.map((p) => [p.id, MATERIAL[p.material].speed * (1 + (Math.random() * 2 - 1) * SOUND_SPEED_SPREAD)])
   );
 
   const state = {
@@ -118,8 +131,9 @@
     leaks: [],
     selectedLeakId: null,
     theft: null,
-    scores: {},
+    kit: null, // portable kit: { pipeId, positions, spacingM, moves }
     pressures: {}, // last few readings per node, newest last
+    pressureHistory: {}, // longer history per node, for the Loggers chart
     mnfHistory: [],
     logs: [],
     wavePhase: 0
@@ -172,12 +186,14 @@
     alertTitle: document.getElementById("alert-title"),
     metricLocation: document.getElementById("metric-location"),
     alertHint: document.getElementById("alert-hint"),
+    deployKitBtn: document.getElementById("deploy-kit-btn"),
     metricLoss: document.getElementById("metric-loss"),
     metricDetected: document.getElementById("metric-detected"),
     gpsRow: document.getElementById("gps-row"),
     metricGps: document.getElementById("metric-gps"),
     accuracyRow: document.getElementById("accuracy-row"),
     metricAccuracy: document.getElementById("metric-accuracy"),
+    stageTracker: document.getElementById("stage-tracker"),
     confidencePct: document.getElementById("confidence-pct"),
     signalList: document.getElementById("signal-list"),
     theftNote: document.getElementById("theft-note"),
@@ -381,7 +397,7 @@
   }
 
   function formatNumber(n) {
-    return Math.round(n).toLocaleString("en-US");
+    return Math.round(n).toLocaleString("en-IN");
   }
 
   function clamp(val, min, max) {
@@ -394,7 +410,7 @@
     const score = clamp(raw, 10, 99);
     let tier = "Low";
     let tierClass = "risk-low";
-    if (score >= 70) {
+    if (score >= 75) {
       tier = "High";
       tierClass = "risk-high";
     } else if (score >= 45) {
@@ -436,20 +452,20 @@
 
   function initBaselines() {
     for (const node of NODES) {
-      const series = [];
-      for (let i = 0; i < HISTORY_LENGTH; i++) {
-        series.push(0.88 + Math.random() * 0.24);
-      }
-      state.scores[node.id] = series;
       state.pressures[node.id] = [node.baseBar];
+      state.pressureHistory[node.id] = Array.from(
+        { length: HISTORY_LENGTH },
+        () => node.baseBar + (Math.random() - 0.5) * 2 * PRESSURE_SENSOR_NOISE_BAR
+      );
     }
 
     state.mnfHistory = [];
+    const nightUse = BRANCHES.reduce((sum, b) => sum + b.baseFlowLps, 0);
     for (let i = 0; i < 16; i++) {
       state.mnfHistory.push({
         night: true,
-        baseline: 18.4,
-        actual: 18.4 + (Math.random() - 0.5) * 0.35
+        baseline: nightUse,
+        actual: nightUse + (Math.random() - 0.5) * 0.25
       });
     }
   }
@@ -457,6 +473,8 @@
   function seedInitialDemoScenario() {
     initBaselines();
 
+    // A leak on a cast-iron pipe. The meters (Stage 1) and pressure loggers (Stage 2) have
+    // already flagged it; click "Deploy portable kit" (Stage 3) to find the spot.
     const leak = {
       id: nextLeakId++,
       pipeId: "N2-N5",
@@ -464,41 +482,30 @@
       lossLph: 5642,
       pressureDropBar: 0.38,
       severityKey: "medium",
-      detectedTime: "02:13",
-      readings: CONSECUTIVE_REQUIRED,
-      confirmed: false,
+      detectedTime: "02:16",
+      readings: CONFIRM_READINGS,
+      confirmed: true,
       located: false
     };
     state.leaks = [leak];
     state.selectedLeakId = leak.id;
 
-    const n2Hist = [];
-    const n5Hist = [];
-    for (let i = 0; i < HISTORY_LENGTH; i++) {
-      if (i < HISTORY_LENGTH - 9) {
-        n2Hist.push(0.92 + Math.random() * 0.2);
-        n5Hist.push(0.90 + Math.random() * 0.2);
-      } else {
-        n2Hist.push(3.05 + (Math.random() - 0.5) * 0.24);
-        n5Hist.push(2.38 + (Math.random() - 0.5) * 0.2);
-      }
-    }
-    state.scores["N2"] = n2Hist;
-    state.scores["N5"] = n5Hist;
-
     for (let i = 0; i < state.mnfHistory.length; i++) {
       if (i >= 5) {
-        state.mnfHistory[i].actual = 20.0 + (Math.random() - 0.5) * 0.2;
+        const { baseline } = state.mnfHistory[i];
+        state.mnfHistory[i].actual = baseline + leak.lossLph / 3600 + (Math.random() - 0.5) * 0.2;
       }
     }
 
-    for (let i = 0; i < SIGNAL_READINGS; i++) readPressures();
-    locateLeaks();
+    // The leak started a few readings ago, so the newest part of each logger's history shows it.
+    for (let i = 0; i < 8; i++) readPressures();
 
     state.logs = [];
-    addLogEntry("02:10", "Night listening started, 9 sensors online", "info");
+    addLogEntry("02:10", "2 branch meters and 9 pressure loggers online", "info");
     addLogEntry("02:10", "Leak started on pipe N2–N5 (simulation)", "sim");
-    addLogEntry("02:13", leakLocatedMessage(leak), "alert", { device: leak.anchorNodeId });
+    addLogEntry("02:16", "Stage 1: Branch B is missing water", "alert", { device: "SUB-B" });
+    const suspect = suspectPipe("B");
+    addLogEntry("02:16", `Stage 2: biggest pressure drop at ${suspect.pipe.a} and ${suspect.pipe.b}. Send the kit to ${suspect.pipe.street}`, "alert", { device: suspect.pipe.a });
   }
 
   function isNextToPipe(nodeId, pipe) {
@@ -521,113 +528,26 @@
         }
       }
       const noise = (Math.random() - 0.5) * 2 * PRESSURE_SENSOR_NOISE_BAR;
+      const reading = Math.max(0.1, node.baseBar - drop + noise);
       const history = state.pressures[node.id];
-      history.push(Math.max(0.1, node.baseBar - drop + noise));
+      history.push(reading);
       if (history.length > SIGNAL_READINGS) history.shift();
+      const long = state.pressureHistory[node.id];
+      long.push(reading);
+      if (long.length > HISTORY_LENGTH) long.shift();
     }
   }
 
-  // Score this leak alone would give the node, or 1 if the node is not on its pipe.
-  function leakScoreAt(leak, nodeId) {
-    const pipe = pipeById[leak.pipeId];
-    if (nodeId !== pipe.a && nodeId !== pipe.b) return 1;
-    const dist = nodeId === pipe.a ? leak.trueDistFromA : pipe.lengthM - leak.trueDistFromA;
-    const attenuation = Math.max(0.56, 1 - dist / (pipe.lengthM * 1.45));
-    const gain = (SEVERITY_PROFILES[leak.severityKey].peakScore - 1.0) * attenuation;
+  // Loudness (1 = normal quiet pipe) at distM from the leak. The sound fades with the
+  // hearing range of the pipe material, so a far kit node hears almost nothing.
+  function soundScore(leak, distM) {
+    const range = MATERIAL[pipeById[leak.pipeId].material].rangeM;
+    const gain = (SEVERITY_PROFILES[leak.severityKey].peakScore - 1.0) * Math.exp(-distM / range);
     return 1.0 + gain * (state.isDaytime ? DAY_LEAK_DILUTION : 1);
-  }
-
-  function computePipeScore(nodeId, previousScore) {
-    // One-off daytime noise such as a passing truck. It never lasts two readings,
-    // so the 3-in-a-row rule filters it out.
-    const passingNoise =
-      state.isDaytime && previousScore < SCORE_THRESHOLD && Math.random() < 0.08
-        ? 0.5 + Math.random() * 0.4
-        : 0;
-
-    // Separate sounds add up by energy, not by level.
-    const leakEnergy = state.leaks.reduce((sum, l) => sum + leakScoreAt(l, nodeId) ** 2 - 1, 0);
-    if (leakEnergy > 0) {
-      const spread = state.isDaytime ? 0.24 : 0.16;
-      const target = Math.sqrt(1 + leakEnergy) + passingNoise;
-      return clamp(target + (Math.random() - 0.5) * spread, 0.75, 5.2);
-    }
-
-    const baseNoise =
-      (state.isDaytime ? 0.8 + Math.random() * 0.45 : 0.85 + Math.random() * 0.28) + passingNoise;
-    if (state.leaks.some((l) => isNextToPipe(nodeId, pipeById[l.pipeId]))) {
-      return clamp(baseNoise + 0.38 * (state.isDaytime ? DAY_LEAK_DILUTION : 1), 0.8, 4.5);
-    }
-    return baseNoise;
-  }
-
-  // Readings in a row above the threshold, newest first, capped at `limit`.
-  function scoreStreak(nodeId, limit) {
-    const arr = state.scores[nodeId];
-    let streak = 0;
-    while (streak < limit && streak < arr.length && arr[arr.length - 1 - streak] >= SCORE_THRESHOLD) {
-      streak += 1;
-    }
-    return streak;
-  }
-
-  // Median of the last 3 readings, so one loud truck cannot pick the sensor pair.
-  function recentLoudness(nodeId) {
-    const last = state.scores[nodeId].slice(-CONSECUTIVE_REQUIRED).sort((x, y) => x - y);
-    return last[Math.floor(last.length / 2)];
-  }
-
-  function verifyingCount(leak) {
-    const pipe = pipeById[leak.pipeId];
-    const limit = Math.min(leak.readings, CONSECUTIVE_REQUIRED);
-    return Math.max(scoreStreak(pipe.a, limit), scoreStreak(pipe.b, limit));
   }
 
   function gaussian() {
     return Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
-  }
-
-  // Simulated vibration recordings for two nodes. A node hears the hiss of every leak on
-  // its own pipes, each delayed by its distance, plus its own background noise.
-  // Background has RMS 1, so extra sound of RMS sqrt(score^2 - 1) gives the node's score.
-  function recordNodePair(nodeIdA, nodeIdB) {
-    const records = [nodeIdA, nodeIdB].map((nodeId) => {
-      const extraEnergy = Math.max(0, recentLoudness(nodeId) ** 2 - 1);
-      const leakEnergy = state.leaks.reduce((sum, l) => sum + leakScoreAt(l, nodeId) ** 2 - 1, 0);
-      const out = new Float64Array(CORR_SAMPLES);
-      const otherGain = leakEnergy > 0 ? 0 : Math.sqrt(extraEnergy);
-      for (let i = 0; i < CORR_SAMPLES; i++) out[i] = gaussian() + otherGain * gaussian();
-      return { nodeId, extraEnergy, leakEnergy, out };
-    });
-
-    for (const leak of state.leaks) {
-      const pipe = pipeById[leak.pipeId];
-      const hearing = records.filter((r) => r.nodeId === pipe.a || r.nodeId === pipe.b);
-      if (hearing.length === 0) continue;
-
-      const speed = trueSoundSpeed[pipe.id];
-      const maxDelay = Math.ceil((pipe.lengthM / speed) * CORR_SAMPLE_RATE) + 2;
-      const white = Array.from({ length: CORR_SAMPLES + maxDelay + 2 }, gaussian);
-      const hiss = new Float64Array(CORR_SAMPLES + maxDelay);
-      for (let i = 0; i < hiss.length; i++) {
-        hiss[i] = (white[i] + 2 * white[i + 1] + white[i + 2]) / Math.sqrt(6);
-      }
-
-      for (const { nodeId, extraEnergy, leakEnergy, out } of hearing) {
-        const share = (leakScoreAt(leak, nodeId) ** 2 - 1) / leakEnergy;
-        const gain = Math.sqrt(extraEnergy * share);
-        const distM = nodeId === pipe.a ? leak.trueDistFromA : pipe.lengthM - leak.trueDistFromA;
-        const delay = (distM / speed) * CORR_SAMPLE_RATE;
-        const whole = Math.floor(delay);
-        const frac = delay - whole;
-        for (let i = 0; i < CORR_SAMPLES; i++) {
-          const k = i + maxDelay - whole - 1;
-          out[i] += gain * (hiss[k] * (1 - frac) + hiss[k - 1] * frac);
-        }
-      }
-    }
-
-    return records.map((r) => r.out);
   }
 
   // Slides recording b over recording a and returns the normalised match at every lag.
@@ -655,61 +575,117 @@
     return { values, maxLag, peakLag: peakIdx - maxLag, peak: values[peakIdx] };
   }
 
-  // Runs the acoustic chain: 3-in-a-row rule, pair each alerting node with its
-  // neighbours (loudest first), cross-correlate, d = (L - v * dt) / 2.
-  // Pipes whose leak is already located are skipped. Returns the newly located leaks.
-  function locateLeaks() {
-    const waiting = state.leaks.filter((l) => !l.located && l.readings >= CONSECUTIVE_REQUIRED);
-    if (waiting.length === 0) return [];
-
-    const byLoudness = (x, y) => recentLoudness(y) - recentLoudness(x);
-    const alerting = NODES.map((n) => n.id)
-      .filter((id) => scoreStreak(id, CONSECUTIVE_REQUIRED) === CONSECUTIVE_REQUIRED)
-      .sort(byLoudness);
-    const checked = new Set(state.leaks.filter((l) => l.located).map((l) => l.pipeId));
-    const found = [];
-
-    for (const anchorId of alerting) {
-      const pairs = PIPES.filter((p) => p.a === anchorId || p.b === anchorId)
-        .map((pipe) => ({ pipe, partnerId: pipe.a === anchorId ? pipe.b : pipe.a }))
-        .sort((x, y) => byLoudness(x.partnerId, y.partnerId));
-
-      for (const { pipe, partnerId } of pairs) {
-        if (found.length === waiting.length) return found;
-        if (checked.has(pipe.id)) continue;
-        checked.add(pipe.id);
-
-        const [recA, recB] = recordNodePair(anchorId, partnerId);
-        const maxLag = Math.ceil((pipe.lengthM / SOUND_SPEED_MPS) * CORR_SAMPLE_RATE * 1.05);
-        const correlation = crossCorrelate(recA, recB, maxLag);
-        const leak = waiting.find((l) => l.pipeId === pipe.id);
-        if (!leak || correlation.peak < CORR_MIN_PEAK) continue;
-
-        const deltaSec = correlation.peakLag / CORR_SAMPLE_RATE;
-        const distFromAnchor = clamp(
-          (pipe.lengthM - SOUND_SPEED_MPS * deltaSec) / 2,
-          0,
-          pipe.lengthM
-        );
-        Object.assign(leak, {
-          anchorNodeId: anchorId,
-          partnerNodeId: partnerId,
-          distFromAnchorEst: distFromAnchor,
-          estDistFromA: anchorId === pipe.a ? distFromAnchor : pipe.lengthM - distFromAnchor,
-          deltaMs: deltaSec * 1000,
-          correlation,
-          confirmed: true,
-          located: true
-        });
-        found.push(leak);
-      }
-    }
-    return found;
+  // About 95% of located leaks are within this distance: twice the combined typical error
+  // from the clock sync and from not knowing the pipe's exact sound speed.
+  function expectedAccuracyM(spanM, distFromAnchor, speed) {
+    const fromClock = (speed * CLOCK_SYNC_ERROR_SEC) / 2;
+    const fromSpeed = Math.abs(spanM / 2 - distFromAnchor) * (SOUND_SPEED_SPREAD / Math.sqrt(3));
+    return Math.max(1, Math.ceil(2 * Math.hypot(fromClock, fromSpeed)));
   }
 
-  function leakLocatedMessage(leak) {
-    const { anchorNodeId, partnerNodeId, deltaMs, distFromAnchorEst } = leak;
-    return `${anchorNodeId} hears a leak. Compared with ${partnerNodeId}, it is ${Math.round(distFromAnchorEst)} m from ${anchorNodeId} (Δt = ${deltaMs.toFixed(1)} ms)`;
+  // Stage 2: the pipe whose two end loggers show the biggest pressure drop.
+  // Pipes whose leak the kit has already found are left out.
+  function suspectPipe(branchId) {
+    const found = new Set(state.leaks.filter((l) => l.located).map((l) => l.pipeId));
+    return PIPES.filter((p) => p.branch === branchId && !found.has(p.id))
+      .map((p) => ({ pipe: p, drop: (measuredPressureDrop(p.a) + measuredPressureDrop(p.b)) / 2 }))
+      .sort((x, y) => y.drop - x.drop)[0];
+  }
+
+  // Stage 3: clamp the portable kit along one pipe, closer together on pipes that carry sound poorly.
+  function deployKit(pipeId) {
+    const pipe = pipeById[pipeId];
+    const spacing = Math.max(10, Math.round(KIT_SPACING_FACTOR * MATERIAL[pipe.material].rangeM));
+    const positions = [];
+    for (let m = 0; m < pipe.lengthM - spacing * 0.3; m += spacing) positions.push(m);
+    positions.push(pipe.lengthM);
+    const moves = Math.ceil(positions.length / KIT_SIZE);
+    state.kit = { pipeId, positions, spacingM: spacing, moves };
+    const nowStr = formatTime(state.clockMinutes);
+    addLogEntry(
+      nowStr,
+      `Portable kit: ${positions.length} nodes on ${pipe.street}, about ${spacing} m apart (${moves} move${moves === 1 ? "" : "s"} of an ${KIT_SIZE}-node kit)`,
+      "info"
+    );
+    if (!reportKitResult(nowStr)) addLogEntry(nowStr, "Kit hears no clear leak sound yet. It keeps listening", "info");
+    renderAll();
+  }
+
+  function reportKitResult(nowStr) {
+    const leak = locateWithKit();
+    if (!leak) return false;
+    leak.detectedTime = nowStr;
+    const pipe = pipeById[leak.pipeId];
+    addLogEntry(
+      nowStr,
+      `Kit nodes ${leak.anchorNodeId} and ${leak.partnerNodeId} hear the leak: ${Math.round(leak.estDistFromA)} m from ${pipe.a} (Δt = ${leak.deltaMs.toFixed(2)} ms)`,
+      "alert"
+    );
+    return true;
+  }
+
+  // Recordings for two kit nodes at posA and posB (metres from pipe.a), both timed by GPS-PPS.
+  function recordKitPair(leak, pipe, posA, posB, clockOffsetSec) {
+    const speed = trueSoundSpeed[pipe.id];
+    const dists = [Math.abs(leak.trueDistFromA - posA), Math.abs(leak.trueDistFromA - posB)];
+    const gains = dists.map((d) => Math.sqrt(Math.max(0, soundScore(leak, d) ** 2 - 1)));
+    const offsetSamples = clockOffsetSec * CORR_SAMPLE_RATE;
+    const maxDelay = Math.ceil((Math.max(...dists) / speed) * CORR_SAMPLE_RATE + Math.abs(offsetSamples)) + 4;
+    const white = Array.from({ length: CORR_SAMPLES + maxDelay + 6 }, gaussian);
+    const hiss = new Float64Array(CORR_SAMPLES + maxDelay + 4);
+    for (let i = 0; i < hiss.length; i++) hiss[i] = (white[i] + 2 * white[i + 1] + white[i + 2]) / Math.sqrt(6);
+    return dists.map((d, j) => {
+      const out = new Float64Array(CORR_SAMPLES);
+      const delay = (d / speed) * CORR_SAMPLE_RATE - (j === 1 ? offsetSamples : 0);
+      const whole = Math.floor(delay);
+      const frac = delay - whole;
+      for (let i = 0; i < CORR_SAMPLES; i++) {
+        const k = i + maxDelay - whole - 1;
+        out[i] = gaussian() + gains[j] * (hiss[k] * (1 - frac) + hiss[k - 1] * frac);
+      }
+      return out;
+    });
+  }
+
+  // The crew compares the two loudest neighbouring kit nodes: the leak lies between them.
+  function locateWithKit() {
+    const kit = state.kit;
+    if (!kit) return null;
+    const pipe = pipeById[kit.pipeId];
+    const leak = state.leaks.find((l) => l.pipeId === pipe.id && !l.located);
+    if (!leak) return null;
+
+    const loud = kit.positions.map(
+      (p) => soundScore(leak, Math.abs(leak.trueDistFromA - p)) + (Math.random() - 0.5) * 0.1
+    );
+    let i = 0;
+    for (let k = 1; k < loud.length - 1; k++) {
+      if (Math.min(loud[k], loud[k + 1]) > Math.min(loud[i], loud[i + 1])) i = k;
+    }
+    const posA = kit.positions[i];
+    const span = kit.positions[i + 1] - posA;
+    const speed = assumedSpeed(pipe);
+    const clockOffsetSec = clamp(gaussian(), -3, 3) * CLOCK_SYNC_ERROR_SEC;
+    const [recA, recB] = recordKitPair(leak, pipe, posA, posA + span, clockOffsetSec);
+    const maxLag = Math.ceil(((span / speed) * (1 + SOUND_SPEED_SPREAD) + 3 * CLOCK_SYNC_ERROR_SEC) * CORR_SAMPLE_RATE);
+    const correlation = crossCorrelate(recA, recB, maxLag);
+    if (correlation.peak < CORR_MIN_PEAK) return null;
+
+    const deltaSec = correlation.peakLag / CORR_SAMPLE_RATE;
+    const distFromAnchor = clamp((span - speed * deltaSec) / 2, 0, span);
+    Object.assign(leak, {
+      anchorNodeId: `K${i + 1}`,
+      partnerNodeId: `K${i + 2}`,
+      spanM: span,
+      distFromAnchorEst: distFromAnchor,
+      estDistFromA: posA + distFromAnchor,
+      accuracyM: expectedAccuracyM(span, distFromAnchor, speed),
+      deltaMs: deltaSec * 1000,
+      correlation,
+      confirmed: true,
+      located: true
+    });
+    return leak;
   }
 
   function branchLeakLps(branchId, filter = () => true) {
@@ -719,7 +695,7 @@
   }
 
   function computeWaterBalance() {
-    const dayOffset = state.isDaytime ? 15.6 : 0;
+    const dayOffset = state.isDaytime ? DAY_EXTRA_USE_LPS : 0;
 
     const rows = BRANCHES.map((b) => {
       const normalUse = Number((b.baseFlowLps + (b.id === "A" ? dayOffset * 0.58 : dayOffset * 0.42)).toFixed(1));
@@ -788,10 +764,10 @@
     return Math.max(...ids.map(measuredPressureDrop));
   }
 
-  // The four confidence checks, each decided from meter and sensor readings.
+  // The confidence checks, in stage order, each decided from meter, logger or kit readings.
   function evaluateSignals(branchId, leak = null) {
     const drop = leak && leak.located
-      ? (measuredPressureDrop(leak.anchorNodeId) + measuredPressureDrop(leak.partnerNodeId)) / 2
+      ? (measuredPressureDrop(pipeById[leak.pipeId].a) + measuredPressureDrop(pipeById[leak.pipeId].b)) / 2
       : largestBranchDrop(branchId);
 
     const recent = state.mnfHistory.slice(-SIGNAL_READINGS);
@@ -803,30 +779,35 @@
 
     return {
       drop,
+      branch,
       list: [
         {
-          label: "Leak sound",
-          weight: 40,
-          active: heard,
-          detail: heard ? `${Math.round(leak.correlation.peak * 100)}% match` : "not heard"
+          stage: 1,
+          label: "Missing water",
+          weight: 25,
+          active: branch.overAllowance,
+          detail: `${branch.missing.toFixed(1)} L/s`
         },
         {
+          stage: 1,
+          label: "Night flow",
+          weight: 15,
+          active: nightOnly && excess > METER_ALLOWANCE_LPS,
+          detail: nightOnly ? `${excess >= 0 ? "+" : "−"}${Math.abs(excess).toFixed(1)} L/s` : "night only"
+        },
+        {
+          stage: 2,
           label: "Pressure drop",
           weight: 20,
           active: drop > PRESSURE_DROP_MIN_BAR,
           detail: `${formatDrop(drop)} bar`
         },
         {
-          label: "Night flow",
-          weight: 20,
-          active: nightOnly && excess > METER_ALLOWANCE_LPS,
-          detail: nightOnly ? `${excess >= 0 ? "+" : "−"}${Math.abs(excess).toFixed(1)} L/s` : "night only"
-        },
-        {
-          label: "Missing water",
-          weight: 20,
-          active: branch.overAllowance,
-          detail: `${branch.missing.toFixed(1)} L/s`
+          stage: 3,
+          label: "Leak sound (kit)",
+          weight: 40,
+          active: heard,
+          detail: heard ? `${Math.round(leak.correlation.peak * 100)}% match` : state.kit ? "listening" : "kit not deployed"
         }
       ]
     };
@@ -880,12 +861,6 @@
   }
 
   function advanceTelemetryTick() {
-    for (const node of NODES) {
-      const arr = state.scores[node.id];
-      arr.push(computePipeScore(node.id, arr[arr.length - 1]));
-      if (arr.length > HISTORY_LENGTH) arr.shift();
-    }
-
     readPressures();
 
     const wb = computeWaterBalance();
@@ -897,25 +872,26 @@
     if (state.mnfHistory.length > 18) state.mnfHistory.shift();
 
     const nowStr = formatTime(state.clockMinutes);
-    for (const leak of state.leaks) leak.readings += 1;
-    for (const leak of locateLeaks()) {
-      leak.detectedTime = nowStr;
-      addLogEntry(nowStr, leakLocatedMessage(leak), "alert", { device: leak.anchorNodeId });
-    }
+    if (state.kit) reportKitResult(nowStr);
 
+    // Stage 1 (missing water) and Stage 2 (low pressure) must agree for several readings.
     for (const leak of state.leaks) {
-      if (leak.confirmed || leak.readings < BALANCE_ALERT_READINGS) continue;
+      if (leak.confirmed) continue;
       const branchId = pipeById[leak.pipeId].branch;
       const branch = wb.rows.find((r) => r.id === branchId);
       const unexplained = branch.missing - branchLeakLps(branchId, (l) => l.located);
-      if (unexplained <= branch.allowance || largestBranchDrop(branchId) <= PRESSURE_DROP_MIN_BAR) continue;
+      const bothWrong = unexplained > branch.allowance && largestBranchDrop(branchId) > PRESSURE_DROP_MIN_BAR;
+      leak.readings = bothWrong ? leak.readings + 1 : 0;
+      if (leak.readings < CONFIRM_READINGS) continue;
       leak.confirmed = true;
       leak.detectedTime = nowStr;
+      addLogEntry(nowStr, `Stage 1: Branch ${branchId} is missing water`, "alert", { device: `SUB-${branchId}` });
+      const suspect = suspectPipe(branchId);
       addLogEntry(
         nowStr,
-        `Branch ${branchId} is missing water and pressure is down, but noise hides the leak sound`,
+        `Stage 2: biggest pressure drop at ${suspect.pipe.a} and ${suspect.pipe.b}. Send the kit to ${suspect.pipe.street}`,
         "alert",
-        { device: `SUB-${branchId}` }
+        { device: suspect.pipe.a }
       );
     }
   }
@@ -934,7 +910,7 @@
       state.theft.detectedTime,
       leakOnBranch
         ? "Branch B is missing 3.0 L/s on top of the known leak. Possible illegal tap"
-        : "Branch B is missing 3.0 L/s with no leak sound. Possible illegal tap",
+        : "Branch B is missing 3.0 L/s with no pressure drop. Possible illegal tap",
       "alert",
       { device: "SUB-B" }
     );
@@ -975,6 +951,7 @@
         addLogEntry(nowStr, "Leak removed before it was confirmed, so no repair was recorded", "info");
       }
       state.leaks = state.leaks.filter((l) => l !== leak);
+      if (state.kit && !state.leaks.some((l) => l.pipeId === state.kit.pipeId)) state.kit = null;
       selectLeak(selectedLeak());
       advanceTelemetryTick();
       renderAll();
@@ -1000,6 +977,7 @@
         if (leak.confirmed) pipeById[leak.pipeId].pastLeaks += 1;
       }
       state.leaks = [];
+      state.kit = null;
       selectLeak(null);
       changed = true;
     }
@@ -1023,18 +1001,11 @@
     state.isDaytime = !state.isDaytime;
     state.clockMinutes = state.isDaytime ? 11 * 60 + 30 : 2 * 60 + 39;
 
-    for (const node of NODES) {
-      const arr = state.scores[node.id];
-      for (let i = 0; i < arr.length; i++) {
-        arr[i] = computePipeScore(node.id, i > 0 ? arr[i - 1] : 1);
-      }
-    }
-
     addLogEntry(
       formatTime(state.clockMinutes),
       state.isDaytime
-        ? "Switched to day. Traffic makes the pipes noisier"
-        : "Switched to night. Quiet pipes make leaks easier to hear",
+        ? "Switched to day. Traffic noise makes it harder for the kit to hear leaks"
+        : "Switched to night. Quiet streets make leaks easier for the kit to hear",
       "info"
     );
     renderAll();
@@ -1255,9 +1226,10 @@
     svgEl("path", { class: "lake-shape", d: lakePath }, water);
     // Zoomed out, the name would cover the meter readings.
     if (scale > 0.8) {
-      const label = { class: "lake-label", x: (lake.x + 10).toFixed(1), "text-anchor": "middle" };
-      svgEl("text", { ...label, y: (lake.y - 29 * scale - 17).toFixed(1) }, dom.supplyLayer, "Chembarambakkam");
-      svgEl("text", { ...label, y: (lake.y - 29 * scale - 6).toFixed(1) }, dom.supplyLayer, "Lake");
+      // Starts at the lake's left edge, so the longer line stays inside the map.
+      const label = { class: "lake-label", x: (lake.x - 34 * scale).toFixed(1), "text-anchor": "start" };
+      svgEl("text", { ...label, y: (lake.y - 29 * scale - 17).toFixed(1) }, dom.supplyLayer, "Water supply");
+      svgEl("text", { ...label, y: (lake.y - 29 * scale - 6).toFixed(1) }, dom.supplyLayer, "(from Chembarambakkam)");
     }
 
     const meters = [];
@@ -1440,16 +1412,14 @@
     return clamp(best.along / pts[pts.length - 1].along, 0.08, 0.92);
   }
 
+  // "suspect": an end of the pipe Stage 2 points to. "low": pressure below normal.
   function getNodeVisualState(nodeId) {
-    const arr = state.scores[nodeId] || [1.0];
-    const latest = arr[arr.length - 1];
-    if (scoreStreak(nodeId, CONSECUTIVE_REQUIRED) === CONSECUTIVE_REQUIRED) {
-      return "leak-noise";
+    const leak = selectedLeak();
+    if (leak && leak.confirmed && !leak.located) {
+      const { pipe } = suspectPipe(pipeById[leak.pipeId].branch);
+      if (nodeId === pipe.a || nodeId === pipe.b) return "suspect";
     }
-    if (latest >= 1.3 || state.leaks.some((l) => l.partnerNodeId === nodeId)) {
-      return "elevated";
-    }
-    return "normal";
+    return measuredPressureDrop(nodeId) > PRESSURE_DROP_MIN_BAR ? "low" : "normal";
   }
 
   function renderNetworkState() {
@@ -1482,13 +1452,13 @@
       const vState = getNodeVisualState(nid);
 
       el.classList.toggle("is-selected", nid === state.selectedNodeId);
-      el.classList.toggle("is-elevated", vState === "elevated");
-      el.classList.toggle("is-leak-noise", vState === "leak-noise");
-
+      el.classList.toggle("is-elevated", vState === "low");
+      el.classList.toggle("is-leak-noise", vState === "suspect");
     });
 
     dom.markersLayer.innerHTML = "";
     for (const leak of state.leaks) renderLeakMarkers(leak);
+    if (state.kit) renderKitMarkers(pipeById[state.kit.pipeId]);
   }
 
   // Beside an upright pipe, above a flat one, unless a sensor or the map edge is in the way.
@@ -1507,6 +1477,14 @@
     return spots.find(isClear) || spots[0];
   }
 
+  function renderKitMarkers(pipe) {
+    state.kit.positions.forEach((m, i) => {
+      const { x, y } = pointOnPipe(pipe, m / pipe.lengthM);
+      svgEl("rect", { class: "kit-node", x: x - 5, y: y - 5, width: 10, height: 10, rx: 2 }, dom.markersLayer);
+      svgEl("text", { class: "kit-label", x, y: y - 9, "text-anchor": "middle" }, dom.markersLayer, `K${i + 1}`);
+    });
+  }
+
   function renderLeakMarkers(leak) {
     const pipe = pipeById[leak.pipeId];
     if (state.showTrueSpot) {
@@ -1518,7 +1496,7 @@
       const { x: ex, y: ey, from, to } = pointOnPipe(pipe, leak.estDistFromA / pipe.lengthM);
       svgEl("circle", { class: "leak-pulse-ring", cx: ex, cy: ey, r: 10 }, dom.markersLayer);
       svgEl("circle", { class: "found-leak-dot", cx: ex, cy: ey, r: 7 }, dom.markersLayer);
-      const text = `${Math.round(leak.distFromAnchorEst)} m from ${leak.anchorNodeId}`;
+      const text = `${Math.round(leak.estDistFromA)} m from ${pipe.a}`;
       const isFlat = Math.abs(to.x - from.x) > Math.abs(to.y - from.y);
       const at = foundLabelSpot(ex, ey, isFlat, text.length * 7.6);
       svgEl("text", { class: "found-leak-label", x: at.x, y: at.y, "text-anchor": "middle" }, dom.markersLayer, text);
@@ -1572,7 +1550,7 @@
     const parts = [];
     if (confirmed > 0) parts.push(`${confirmed} leak${confirmed > 1 ? "s" : ""}`);
     if (state.theft) parts.push("1 illegal tap");
-    if (isChecking) parts.push("checking a new sound");
+    if (isChecking) parts.push("checking meters and pressure");
     const text = parts.join(", ") || "No leaks";
     const status = text[0].toUpperCase() + text.slice(1);
     // Only touch the live region when it changes, so screen readers are not spammed.
@@ -1589,6 +1567,44 @@
       document.getElementById(tab.getAttribute("aria-controls")).hidden = !isSelected;
     }
     scheduleChartResize();
+  }
+
+  // The three stages, each { title, detail, status: "done" | "active" | "todo" | "stop" }.
+  const STAGE_TITLES = ["Is water missing?", "Which section?", "Exactly where?"];
+  const STAGE_MARKS = { done: "✓", active: "", todo: "", stop: "✕" };
+  const STAGE_STATUS_TEXT = { done: "done", active: "in progress", todo: "not started", stop: "stopped here" };
+  const stageItems = [];
+
+  function renderStages(steps) {
+    if (stageItems.length === 0) {
+      STAGE_TITLES.forEach((title, i) => {
+        const li = document.createElement("li");
+        const mark = document.createElement("span");
+        mark.className = "stage-mark";
+        const body = document.createElement("span");
+        body.className = "stage-body";
+        const head = document.createElement("span");
+        head.className = "stage-title";
+        const detail = document.createElement("span");
+        detail.className = "stage-detail";
+        const status = document.createElement("span");
+        status.className = "visually-hidden";
+        head.textContent = `Stage ${i + 1}: ${title}`;
+        body.append(head, status, detail);
+        li.append(mark, body);
+        dom.stageTracker.appendChild(li);
+        stageItems.push({ li, mark, detail, status });
+      });
+    }
+    steps.forEach((step, i) => {
+      const item = stageItems[i];
+      item.li.className = `stage is-${step.status}`;
+      item.mark.textContent = STAGE_MARKS[step.status] || String(i + 1);
+      item.status.textContent = ` (${STAGE_STATUS_TEXT[step.status]}) `;
+      item.detail.textContent = step.detail;
+      if (step.status === "active") item.li.setAttribute("aria-current", "step");
+      else item.li.removeAttribute("aria-current");
+    });
   }
 
   function renderConfidence(signals) {
@@ -1621,7 +1637,7 @@
     dom.theftNoteTitle.textContent = `Possible illegal tap in Branch ${branchId}`;
     dom.theftNoteDetail.textContent =
       `${lossLps.toFixed(1)} L/s is missing ` +
-      (sameBranch ? "on top of the leak." : "with no leak sound.");
+      (sameBranch ? "on top of the leak." : "with no pressure drop.");
   }
 
   // One button per leak when several are active. Buttons are kept between ticks so
@@ -1675,6 +1691,7 @@
 
     const leak = selectedLeak();
     const isLocated = Boolean(leak && leak.located);
+    dom.deployKitBtn.classList.toggle("hidden", !(leak && leak.confirmed && !leak.located));
     dom.gpsRow.classList.toggle("hidden", !isLocated);
     dom.accuracyRow.classList.toggle("hidden", !isLocated || !state.showTrueSpot);
     if (!isLocated) {
@@ -1684,44 +1701,79 @@
 
     if (!leak) {
       if (!state.theft) return;
+      const signals = evaluateSignals(state.theft.branchId);
       dom.alertTitle.textContent = state.theft.branchName;
       dom.metricLocation.textContent = "Possible illegal tap";
-      dom.alertHint.textContent = "Water is missing, but no sensor hears a leak.";
+      dom.alertHint.textContent = "Water is missing, but no logger sees a pressure drop, so it is not a burst or a leak in the main.";
       dom.metricLoss.textContent = formatLoss(state.theft.lossLps * 3600);
       dom.metricDetected.textContent = state.theft.detectedTime;
-      renderConfidence(evaluateSignals(state.theft.branchId).list);
+      renderStages([
+        { status: "done", detail: `Branch ${state.theft.branchId}: ${signals.branch.missing.toFixed(1)} L/s missing` },
+        { status: "stop", detail: "No pressure drop on any logger" },
+        { status: "todo", detail: "Inspect house connections for suction motors" }
+      ]);
+      renderConfidence(signals.list);
       return;
     }
 
     const pipe = pipeById[leak.pipeId];
-    renderConfidence(evaluateSignals(pipe.branch, leak).list);
+    const signals = evaluateSignals(pipe.branch, leak);
+    const missingText = `Branch ${pipe.branch}: ${signals.branch.missing.toFixed(1)} L/s missing`;
+    renderConfidence(signals.list);
     dom.metricLoss.textContent = formatLoss(leak.lossLph);
     dom.metricDetected.textContent = leak.confirmed ? leak.detectedTime : "Not yet";
 
     if (!leak.confirmed) {
-      dom.alertTitle.textContent = "New sound";
+      const count = Math.min(leak.readings, CONFIRM_READINGS);
+      dom.alertTitle.textContent = BRANCHES.find((b) => b.id === pipe.branch).name;
       dom.metricLocation.textContent = "Checking…";
-      dom.alertHint.textContent = `${verifyingCount(leak)} of ${CONSECUTIVE_REQUIRED} loud readings in a row.`;
+      dom.alertHint.textContent =
+        `Meters and pressure loggers must both look wrong for ${CONFIRM_READINGS} readings in a row: ${count} of ${CONFIRM_READINGS} so far.`;
+      renderStages([
+        { status: "active", detail: `Comparing meters: ${count} of ${CONFIRM_READINGS} readings` },
+        { status: "todo", detail: "Waits for Stage 1" },
+        { status: "todo", detail: "Waits for Stage 2" }
+      ]);
       return;
     }
 
     if (!leak.located) {
       dom.alertTitle.textContent = BRANCHES.find((b) => b.id === pipe.branch).name;
-      dom.metricLocation.textContent = `Leak somewhere in Branch ${pipe.branch}`;
-      dom.alertHint.textContent = "It is too noisy to hear the exact spot. Switch to night to find it.";
+      const suspect = suspectPipe(pipe.branch);
+      const kitHere = state.kit && state.kit.pipeId === suspect.pipe.id;
+      dom.metricLocation.textContent = `Suspect section: ${suspect.pipe.street}`;
+      dom.alertHint.textContent = kitHere
+        ? "The kit is on this pipe but hears no clear leak sound yet. It keeps listening; night is quieter."
+        : `Biggest pressure drop at ${suspect.pipe.a} and ${suspect.pipe.b} (${formatDrop(suspect.drop)} bar). Deploy the portable kit there.`;
+      dom.deployKitBtn.classList.toggle("hidden", Boolean(kitHere));
+      renderStages([
+        { status: "done", detail: missingText },
+        { status: "done", detail: `${suspect.pipe.street}, between ${suspect.pipe.a} and ${suspect.pipe.b}` },
+        { status: "active", detail: kitHere ? "Kit is listening" : "Deploy the portable kit" }
+      ]);
       return;
     }
 
     const spot = pointOnPipe(pipe, leak.estDistFromA / pipe.lengthM);
     const distM = Math.round(leak.distFromAnchorEst);
-    const dtSec = (leak.deltaMs / 1000).toFixed(4);
+    const dtSec = (Math.abs(leak.deltaMs) / 1000).toFixed(4);
+    const digText = `Dig ${Math.round(leak.estDistFromA)} m from ${pipe.a}`;
 
     dom.alertTitle.textContent = `${SEVERITY_PROFILES[leak.severityKey].label} leak, ${pipe.street}`;
-    dom.metricLocation.textContent = `Dig ${distM} m from ${leak.anchorNodeId}`;
-    dom.alertHint.textContent = `Along the ${pipe.lengthM} m pipe towards ${leak.partnerNodeId}.`;
+    dom.metricLocation.textContent = digText;
+    dom.alertHint.textContent =
+      `Found by kit nodes ${leak.anchorNodeId} and ${leak.partnerNodeId} (${leak.spanM} m apart), to within about ${leak.accuracyM} m.`;
     dom.metricGps.textContent = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`;
-    dom.metricAccuracy.textContent = `${Math.abs(leak.estDistFromA - leak.trueDistFromA).toFixed(1)} m`;
-    dom.corrFormula.textContent = `Distance = (${pipe.lengthM} m − ${SOUND_SPEED_MPS} m/s × ${dtSec} s) ÷ 2 = ${distM} m from ${leak.anchorNodeId}`;
+    const offBy = Math.round(Math.abs(leak.estDistFromA - leak.trueDistFromA));
+    dom.metricAccuracy.textContent = offBy < 1 ? "Under 1 m" : `${offBy} m`;
+    dom.corrFormula.textContent =
+      `Distance = (${leak.spanM} m ${leak.deltaMs < 0 ? "+" : "−"} ${assumedSpeed(pipe)} m/s × ${dtSec} s) ÷ 2 = ${distM} m from ${leak.anchorNodeId}, ` +
+      `so ${Math.round(leak.estDistFromA)} m from logger ${pipe.a}`;
+    renderStages([
+      { status: "done", detail: missingText },
+      { status: "done", detail: `${pipe.street}, between ${pipe.a} and ${pipe.b}` },
+      { status: "done", detail: `${digText}, within about ${leak.accuracyM} m` }
+    ]);
     renderCorrelationChart(leak.correlation);
   }
 
@@ -1859,13 +1911,16 @@
     const plotW = w - pad.left - pad.right;
     const plotH = h - pad.top - pad.bottom;
 
-    const maxVal = Math.max(26, wb.masterInlet + 5, ...state.mnfHistory.map((r) => r.actual + 2));
+    const maxVal = Math.max(6, wb.masterInlet * 1.2, ...state.mnfHistory.map((r) => r.actual * 1.2));
     const yFor = (v) => pad.top + (1 - clamp(v, 0, maxVal) / maxVal) * plotH;
     const xFor = (i) => pad.left + (i / Math.max(1, state.mnfHistory.length - 1)) * plotW;
 
     ctx.strokeStyle = COLOR.line;
     ctx.lineWidth = 1;
-    const ticks = [10, 20, Math.round(maxVal - 2)];
+    // Three or four round values that fit the data, so low night flow is not squashed.
+    const step = [1, 2, 5, 10, 20].find((st) => maxVal / st <= 4.5) || 50;
+    const ticks = [];
+    for (let t = step; t < maxVal; t += step) ticks.push(t);
     for (const t of ticks) {
       const gy = yFor(t);
       ctx.beginPath();
@@ -1959,8 +2014,7 @@
 
   function renderRiskPriorityPanel() {
     const ranked = PIPES.map((p) => ({ pipe: p, ...computePipeRisk(p) }))
-      .sort((x, y) => y.score - x.score)
-      .slice(0, 6);
+      .sort((x, y) => y.score - x.score);
 
     dom.riskPriorityTbody.innerHTML = "";
     for (const item of ranked) {
@@ -2011,79 +2065,74 @@
       const vState = getNodeVisualState(node.id);
       const isSelected = node.id === state.selectedNodeId;
       btn.setAttribute("aria-pressed", String(isSelected));
-      btn.classList.toggle("is-elevated", vState === "elevated");
-      btn.classList.toggle("is-leak-noise", vState === "leak-noise");
+      btn.classList.toggle("is-elevated", vState === "low");
+      btn.classList.toggle("is-leak-noise", vState === "suspect");
       btn.classList.toggle("is-selected", isSelected);
     }
   }
 
+  // Stage 2: the selected logger's pressure over time, with its normal level and alert line.
   function renderScoreChart() {
     const node = nodeById[state.selectedNodeId];
-    const series = state.scores[state.selectedNodeId] || [];
-    const latest = series[series.length - 1] ?? 1.0;
-    const pDrop = measuredPressureDrop(node.id);
+    const series = state.pressureHistory[node.id] || [node.baseBar];
+    const latest = series[series.length - 1];
+    const drop = measuredPressureDrop(node.id);
+    const alertBar = node.baseBar - PRESSURE_DROP_MIN_BAR;
 
-    dom.scoreHeading.textContent = `Sensor ${node.id}`;
+    dom.scoreHeading.textContent = `Logger ${node.id}`;
     dom.nodeStreetMeta.textContent = `at ${node.asset}`;
-    dom.nodePressureMeta.textContent = `Pressure ${(node.baseBar - pDrop).toFixed(2)} bar (${pDrop > PRESSURE_DROP_MIN_BAR ? `${formatDrop(pDrop)} bar` : "normal"})`;
-
-    const isAbove = latest >= SCORE_THRESHOLD;
-    dom.scoreCurrentReadout.textContent = `Sound is ${latest.toFixed(1)} times the quiet level`;
+    dom.scoreCurrentReadout.textContent = `Pressure ${latest.toFixed(2)} bar, normal ${node.baseBar.toFixed(2)} bar:`;
+    dom.nodePressureMeta.textContent = drop > PRESSURE_DROP_MIN_BAR ? `${formatDrop(drop)} bar, low` : "normal";
 
     const { ctx, w, h } = prepareDynamicCanvas(dom.scoreCanvas, 0.2, 150, 240);
-    const pad = { left: 40, right: 16, top: 18, bottom: 24 };
+    const pad = { left: 46, right: 16, top: 18, bottom: 24 };
     const plotW = w - pad.left - pad.right;
     const plotH = h - pad.top - pad.bottom;
 
-    const maxScore = 5.0;
-    const yForScore = (s) => pad.top + (1 - clamp(s, 0, maxScore) / maxScore) * plotH;
+    const top = node.baseBar + 0.15;
+    const bottom = Math.min(node.baseBar - 0.9, ...series) - 0.05;
+    const yFor = (bar) => pad.top + ((top - clamp(bar, bottom, top)) / (top - bottom)) * plotH;
     const xForIndex = (i) => pad.left + (i / Math.max(1, series.length - 1)) * plotW;
 
-    ctx.strokeStyle = COLOR.line;
+    ctx.font = CHART_FONT;
     ctx.lineWidth = 1;
-    for (const val of [1, 2, 3, 4]) {
-      const gy = yForScore(val);
+    for (let bar = Math.ceil(bottom * 4) / 4; bar <= top; bar += 0.25) {
+      const gy = yFor(bar);
+      ctx.strokeStyle = COLOR.line;
       ctx.beginPath();
       ctx.moveTo(pad.left, gy);
       ctx.lineTo(w - pad.right, gy);
       ctx.stroke();
-
       ctx.fillStyle = COLOR.muted;
-      ctx.font = CHART_FONT;
       ctx.textAlign = "right";
-      ctx.fillText(`${val}×`, pad.left - 6, gy + 3);
+      ctx.fillText(bar.toFixed(2), pad.left - 6, gy + 4);
     }
 
-    const threshY = yForScore(SCORE_THRESHOLD);
-    ctx.save();
-    ctx.setLineDash([5, 4]);
-    ctx.strokeStyle = COLOR.warn;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.moveTo(pad.left, threshY);
-    ctx.lineTo(w - pad.right, threshY);
-    ctx.stroke();
-    ctx.restore();
-
-    ctx.fillStyle = COLOR.warn;
-    ctx.font = CHART_FONT;
-    ctx.textAlign = "left";
-    ctx.fillText(`Alert level, ${SCORE_THRESHOLD}×`, pad.left + 6, threshY - 6);
+    const lines = [
+      { bar: node.baseBar, color: COLOR.ok, label: "Normal", dash: [] },
+      { bar: alertBar, color: COLOR.warn, label: `Low, ${PRESSURE_DROP_MIN_BAR} bar under normal`, dash: [5, 4] }
+    ];
+    for (const line of lines) {
+      const y = yFor(line.bar);
+      ctx.save();
+      ctx.setLineDash(line.dash);
+      ctx.strokeStyle = line.color;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y);
+      ctx.lineTo(w - pad.right, y);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = line.color;
+      ctx.textAlign = "left";
+      ctx.fillText(line.label, pad.left + 6, line === lines[0] ? y - 6 : y + 14);
+    }
 
     if (series.length > 1) {
       ctx.beginPath();
       series.forEach((val, i) => {
-        const px = xForIndex(i);
-        const py = yForScore(val);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      });
-      ctx.beginPath();
-      series.forEach((val, i) => {
-        const px = xForIndex(i);
-        const py = yForScore(val);
-        if (i === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+        if (i === 0) ctx.moveTo(xForIndex(i), yFor(val));
+        else ctx.lineTo(xForIndex(i), yFor(val));
       });
       ctx.strokeStyle = COLOR.water;
       ctx.lineWidth = 2.2;
@@ -2091,19 +2140,16 @@
     }
 
     series.forEach((val, i) => {
-      const px = xForIndex(i);
-      const py = yForScore(val);
-      const high = val >= SCORE_THRESHOLD;
+      const low = val < alertBar;
       ctx.beginPath();
-      ctx.arc(px, py, high ? 3.5 : 2.3, 0, Math.PI * 2);
-      ctx.fillStyle = high ? COLOR.leak : COLOR.water;
+      ctx.arc(xForIndex(i), yFor(val), low ? 3.5 : 2.3, 0, Math.PI * 2);
+      ctx.fillStyle = low ? COLOR.leak : COLOR.water;
       ctx.fill();
     });
 
     ctx.fillStyle = COLOR.muted;
-    ctx.font = CHART_FONT;
     ctx.textAlign = "left";
-    ctx.fillText("Earlier", pad.left, h - 6);
+    ctx.fillText("bar · earlier", pad.left, h - 6);
     ctx.textAlign = "right";
     ctx.fillText("Now", w - pad.right, h - 6);
   }
@@ -2207,10 +2253,31 @@
     renderNetworkState();
   });
 
-  dom.simulateTheftBtn.addEventListener("click", simulateIllegalTap);
-  dom.spoofPacketBtn.addEventListener("click", sendSpoofedPacket);
+  const scenarioMenu = document.getElementById("scenario-menu");
+  const closeScenarioMenu = () => {
+    scenarioMenu.open = false;
+    scenarioMenu.querySelector("summary").focus();
+  };
+  dom.simulateTheftBtn.addEventListener("click", () => {
+    simulateIllegalTap();
+    closeScenarioMenu();
+  });
+  dom.spoofPacketBtn.addEventListener("click", () => {
+    sendSpoofedPacket();
+    closeScenarioMenu();
+  });
+  scenarioMenu.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && scenarioMenu.open) closeScenarioMenu();
+  });
+  document.addEventListener("click", (e) => {
+    if (scenarioMenu.open && !scenarioMenu.contains(e.target)) scenarioMenu.open = false;
+  });
   dom.markRepairedBtn.addEventListener("click", markRepaired);
   dom.repairAllBtn.addEventListener("click", repairAll);
+  dom.deployKitBtn.addEventListener("click", () => {
+    const leak = selectedLeak();
+    if (leak) deployKit(suspectPipe(pipeById[leak.pipeId].branch).pipe.id);
+  });
 
   dom.toggleTruth.addEventListener("change", () => {
     state.showTrueSpot = dom.toggleTruth.checked;

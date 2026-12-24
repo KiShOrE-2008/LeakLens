@@ -1,366 +1,373 @@
-# LeakLens
-### Low-Cost Acoustic Sensing and AI for Early Detection of Hidden Pipeline Leaks
+# LeakLens: Full Design Document
 
-**Event:** FutureX 2026 – Innovating for Global Challenges (Skill2Career, Unstop)
-**Theme:** Water Conservation & Resource Management
-**Team:** Tux: Sowmiya R (Team Leader), Kishore K V, Priyadarshini K, Madhavi Chitturi
-**Institution:** Chennai Institute of Technology, Department of Information Technology
-
----
-
-## 1. Problem Statement
-
-### 1.1 The problem
-Indian cities lose a large share of the treated water they supply through leaks in old underground pipelines before it reaches homes. This water has already been collected, treated and pumped, so every litre lost is wasted money, chemicals and electricity.
-
-### 1.2 Why leaks stay hidden
-- Pipelines run under roads and buildings, and most leaks never come up to the surface.
-- Water can seep into the soil or storm drains for weeks or months without anyone seeing it.
-- Leaks are usually found only after supply to homes drops, roads sink or cave in, or residents complain.
-
-### 1.3 Why current methods fall short
-| Method | Limitation |
-|---|---|
-| Waiting for complaints or visible damage | Too late. Water is already lost and repair is now an emergency. |
-| Manual listening sticks / ground microphones | Slow, needs trained staff walking every street, covers little area. |
-| Commercial acoustic correlators and loggers | Effective but expensive, usually imported. Most municipal bodies can't afford enough units. |
-| Full smart-meter networks | High installation cost and needs new infrastructure. |
-
-### 1.4 Effects of the problem
-- **Water loss:** treated water is wasted while many areas face shortages.
-- **Money loss:** cities pay to treat and pump water that earns no revenue.
-- **Infrastructure damage:** ongoing leaks wash away soil and lead to road collapses.
-- **Health risk:** when pressure drops, dirty groundwater can be drawn into the pipe through the same crack.
-- **Unequal supply:** homes at the end of the line get low pressure or no water.
-
-### 1.5 Problem in one line
-> Cities do not have a simple, affordable way to find underground pipe leaks early, so treated water and money are lost long before the leak is ever noticed.
+**Team Tux · Chennai Institute of Technology**
+Sowmiya R (Team Leader) · Kishore K V · Madhavi Chitturi · Priyadarshini K
+**Event:** FutureX 2026 Ideathon (Skill2Career, on Unstop) · Theme: Water Conservation & Resource Management
+**Version:** 24 Dec 2026 (three-stage design, web prototype updated and tested)
 
 ---
 
-## 2. Proposed Solution
+## 1. One line
 
-### 2.1 Overview
-**LeakLens** is a low-cost, AI-assisted leak detection system. Small clip-on sensor nodes **listen to pipes at night**, detect the steady sound a leak makes, **pinpoint the leak's position** between two sensors, **confirm it with pressure and flow data**, and send a **secure alert** to a city dashboard with the location, severity and estimated water loss.
+**LeakLens is a low-cost IoT system that uses flow-meter balance, GPS-synced pressure loggers and a portable vibration kit to find which section of a water main is leaking, then pinpoint the exact spot.**
 
-### 2.2 How it works — step by step
+Tagline: **"Find the leak, not just the loss."**
 
-**Step 1 — Listen at night**
-Sensor nodes are clipped onto existing valves, hydrants and pipe access points, so no digging is needed. They record pipe vibration mainly between about 1 AM and 4 AM, when water use and traffic noise are lowest.
-
-**Step 2 — Score on the node (Edge AI)**
-Each node learns its pipe's normal quiet sound level, its baseline. Every reading is scored:
-
-```
-Leak score = current sound level ÷ normal quiet level
-```
-- Score around 1.0 means normal.
-- Score above 1.5 for 3 readings in a row raises a leak alert.
-
-The 3-in-a-row rule stops one-off noises, such as a passing truck, from causing false alarms. A real leak is continuous, so it keeps the score high.
-
-**Step 3 — Pair and correlate**
-The alerting node pairs with its loudest neighbouring node. If that pair gives no clear match, it tries the next neighbour. The leak lies on the pipe between the matching pair. Their two recordings are **cross-correlated**: one is slid over the other until they match best, which gives the arrival-time difference **Δt**.
-
-**Step 4 — Locate the leak**
-```
-d = (L − v × Δt) ÷ 2
-```
-| Symbol | Meaning |
-|---|---|
-| d | Distance of the leak from sensor A |
-| L | Pipe length between sensor A and sensor B |
-| v | Speed of sound in the water-filled pipe (assumed ≈ 1,250 m/s; depends on pipe material and diameter) |
-| Δt | Time difference between the leak sound reaching A and B |
-
-**Worked example:** pipe N2–N5 is 210 m long, Δt = 0.0405 s
-d = (210 − 1250 × 0.0405) ÷ 2 = (210 − 50.6) ÷ 2 ≈ **80 m from N2**
-
-**Step 5 — Cross-check**
-The alert is confirmed with three more independent signals:
-- **Pressure drop** at the nodes near the leak.
-- **Excess night flow** at the zone's master meter (Minimum Night Flow analysis).
-- **Branch water balance:** the branch's sub-meter reading minus the total of its home meters shows water going missing in that branch.
-
-More signals agreeing means higher confidence and fewer false alarms.
-
-**Step 6 — Secure alert to dashboard**
-Each reading and alert is numbered and **signed (HMAC-SHA256)** with the device's own key, sent over **LoRa** (long-range, low-power radio), and checked at the server. The dashboard shows the leak spot on a map, the severity, estimated loss and confidence.
-
-### 2.3 System architecture
-```
- ┌───────────────────┐      LoRa (signed packets)     ┌─────────────────────┐
- │  Sensor Node (x N) │ ─────────────────────────────▶ │  LoRa Gateway       │
- │  • Vibration/      │                                │  (per zone)         │
- │    acoustic sensor │                                └──────────┬──────────┘
- │  • Pressure sensor │                                           │ Internet
- │  • ESP32 + TinyML  │                                           ▼
- │  • Battery/solar   │                                ┌─────────────────────┐
- └───────────────────┘                                │  Cloud Server        │
-                                                       │  • Signature check   │
- ┌───────────────────┐   flow readings                 │  • Cross-correlation │
- │ Master meter +     │ ─────────────────────────────▶ │  • Night flow logic  │
- │ branch sub-meters  │                                │  • Branch balance    │
- │ + home meters      │                                │  • Risk scoring      │
- └───────────────────┘                                └──────────┬──────────┘
-                                                                  ▼
-                                                       ┌─────────────────────┐
-                                                       │  Web Dashboard       │
-                                                       │  map · alerts · risk │
-                                                       └─────────────────────┘
-```
+Selling point: **"Find where water is lost, then where the pipe is broken: not by listening everywhere, all the time."**
 
 ---
 
-## 3. Features
+## 2. The problem
 
-### 3.1 Acoustic leak detection (core)
-- Clip-on vibration sensors listen to the pipe without digging or cutting it.
-- Night-time listening gives a clean, low-noise signal.
-- On-node AI learns each pipe's normal sound and flags the steady hiss of a leak.
-- The 3-in-a-row rule filters out one-off noises.
+- A large share of treated water in Chennai never reaches a paying customer. Non-revenue water (leaks, theft, meter errors) is commonly reported at about **30–40%** (World Bank estimates are around 40% for Indian cities). *Verify the latest CMWSSB figure before presenting.*
+- Treating and pumping that water costs money: roughly **₹15–50 per kL**, and desalinated water from Minjur is about **₹48 per kL**.
+- Leaks underground are invisible. Crews find them late, usually after a road caves in, water bills rise, or residents complain.
+- Leaks also let dirty water in when pressure drops. The Arumbakkam sewage contamination case (March 2026) shows the health risk.
+- Chennai's network makes detection hard:
+  - **Intermittent supply.** Many areas get water on alternate days for about 1.5–4 hours (CMWSSB, Dec 2026; varies by area). An empty pipe makes no leak sound.
+  - **Shallow groundwater** (4–5 m), so valve chambers often flood.
+  - **Few meters.** Only about 3–4% of homes are metered.
+  - **Theft.** Illegal suction motors pull water from street mains (97 seized in one drive).
 
-### 3.2 Leak localisation by cross-correlation
-- Pairs two neighbouring sensors and calculates the arrival-time difference.
-- Places the leak at a distance in metres along the pipe, not just "somewhere in the street".
-- Repair crews dig at one spot instead of opening up a whole road.
+---
 
-### 3.3 Pressure-drop monitoring
-- Each node also measures water pressure.
-- A drop in average pressure near the suspected leak gives a second, independent confirmation. The prototype looks for an average drop of more than 0.1 bar over the last 3 readings.
-- Large sudden drops can point to a burst rather than a slow leak.
+## 3. Why the simple idea fails
 
-### 3.4 Minimum Night Flow (MNF) analysis — zone water balance
-- Compares water entering the zone (inlet flow meter) with normal night-time use.
-- At night almost nobody uses water, so any extra flow is very likely a leak. The prototype flags more than 0.4 L/s above normal.
-- Gives the **total hidden loss** of the zone in L/s and m³/day.
-- Can catch leaks even in pipes that don't have sensors yet.
+The first idea was to clamp vibration sensors along the whole pipe. Field research shows why that can't cover a long main:
 
-### 3.5 Branch water balance (master meter + sub-meters + home meters)
-**Idea:** measure all the water going into the zone and all the water actually used. The difference is water that's being lost.
-
-```
-Master meter (zone inlet)   → all water entering the zone
-Sub-meter (each junction)   → all water entering one branch
-Home meters (each house)    → water actually used
-Missing in branch = Sub-meter − Sum of home meters
-```
-
-**Example:**
-```
-            Master meter (20 L/s)
-                   │
-        ┌──────────┴──────────┐
-   Sub-meter A (11)      Sub-meter B (9)
-        │                     │
-   Homes use 11 ✓        Homes use 6 ✗  → 3 L/s missing in Branch B
-```
-
-- A branch is flagged when it is missing more than a small **allowance** that covers meter error: **0.4 L/s or 3% of the branch flow, whichever is larger**. Meter error grows with flow, so a fixed allowance would be too tight in the daytime.
-- Works **day and night**, so it doesn't depend on a quiet pipe.
-- Narrows the search from the whole zone to **one branch**. The acoustic sensors then pinpoint the exact spot.
-- **Detects water theft:** if a branch is missing water but no sensor hears a leak, it points to an illegal or unmetered connection. This should be confirmed at night, because daytime noise can hide a small leak.
-- Old home meters often read low (2% in the prototype), so even a healthy branch shows a small gap. The allowance takes this into account.
-
-**How the methods work together:**
-| Question | Answered by |
+| Reason | Detail |
 |---|---|
-| Is water being lost? How much? | Master meter + night flow |
-| Which branch is it in? | Branch sub-meters + home meters |
-| Exactly where on the pipe? | Acoustic cross-correlation |
-| Is it a sudden burst? | Pressure drop |
-| Is it a leak or theft? | Missing water with or without leak sound |
+| Leak sound dies out fast | Reported hearing ranges in field tests (IWA AQUA, 2026): about **99 m on ductile iron, 38 m on cast iron, 16 m on plastic**. These are experimental values; pipe size, pressure, soil, joints and leak size change them. |
+| Too many nodes | Covering 25 km would need about **125–800 nodes**, roughly **₹8 lakh to over ₹60 lakh** *(our estimate: node count × ₹6–10k)*. |
+| Pipes are often empty | With alternate-day supply, a street main holds water only a small part of the time, so a fixed sensor sits idle most of the week. |
+| Cheap sensors are too noisy | The ADXL345's own noise (about 7 mg) is larger than typical leak vibration (about 0.25–2.7 mg). *Cite the exact paper only if you can confirm its test conditions; otherwise say "too noisy for small leaks".* |
+| Flooded chambers | Electronics need IP68 boxes and antennas above ground. |
+| City noise | Traffic, pumps and suction motors cause false alarms. |
 
-### 3.6 Multi-signal confidence score
-Every alert shows which checks agree:
+**Conclusion:** don't listen everywhere all the time. First find *where* water is lost, then listen only there.
 
-| Signal | Weight | Counts when |
+---
+
+## 4. The solution: three stages
+
+```
+ Stage 1: Flow-meter balance        → Is water going missing?
+          (meters at both ends)        Covers the whole line as one block
+                │
+                ▼
+ Stage 2: GPS-synced pressure loggers → Which 1.5 km section?
+          (one every ~1.5 km)          Catches bursts and sudden breaks
+                │
+                ▼
+ Stage 3: Portable vibration kit    → Exactly where?
+          (5–10 nodes, moved in)       Pinpoints to within a few metres
+                │
+                ▼
+     Leak shown on GPS map → field check → repair
+```
+
+### Stage 1: Flow-meter balance
+- Flow meters at the start and end of a section (Metrowater is already fitting **456 electromagnetic bulk meters**, about ₹44.93 crore; around 372 installed).
+- If inflow minus outflow stays higher than normal for that time of day, water is being lost.
+- For street zones (DMAs), the same idea works with an inlet meter and a valve-closure **pressure-decay test**: close the valves, watch how fast pressure falls.
+- **Catches:** steady losses larger than the meters' error (roughly 1–2% of the flow).
+- **Doesn't show:** where the leak is.
+
+### Stage 2: GPS-synced pressure loggers
+- One logger every **~1.5 km**, fitted at air valves or tapping points.
+- Each samples pressure **250–500 times a second**, timestamped with GPS-PPS.
+- A burst sends a pressure wave both ways along the pipe. The two loggers on either side see it at slightly different times, so the burst is placed between them and roughly within that section.
+- Supply-aware: the logger knows when the pipe is full, so it ignores the filling and emptying surges.
+- **Catches:** bursts, sudden breaks, abnormal pressure drops.
+- **Weaker on:** slow seepage (Stage 1 catches that).
+
+### Stage 3: Portable vibration kit
+- 5–10 nodes, each with a piezo sensor, GPS-PPS timing and a battery.
+- Taken only to the section that Stages 1–2 flagged.
+- Nodes are clamped **50–200 m apart** (closer on plastic, wider on ductile iron). Each pair listens to the stretch between them.
+- Both nodes record at the same GPS second; cross-correlation finds the time difference, and the formula gives the spot (Section 7).
+- A ground microphone confirms the exact spot before digging.
+- On large steel trunk mains, clip-on sensors hear less, so **hydrophones at air valves or hydrants** may be needed.
+
+---
+
+## 5. Coverage
+
+| Stage | Devices | Distance covered | Precision |
+|---|---|---|---|
+| 1. Flow meters | 2 | Full 25 km as one block | Whether water is lost |
+| 2. Pressure loggers | ~17–18 | Full 25 km as 1.5 km sections | Which section has the burst |
+| 3. Portable kit | 5–10 | About 0.5–1 km per setup (2–3 moves per section) | Within a few metres |
+| Prototype | 2 | 20–30 m test pipe | Proves maths and timing |
+
+**Judge line:** "LeakLens watches all 25 km continuously by section, then brings the pinpointing kit only to the 1.5 km section that's flagged."
+
+---
+
+## 6. Components
+
+*All prices are Indian retail estimates. Check a cart before ordering.*
+
+### 6.1 Stage 2 pressure logger (one unit)
+
+| Part | Suggested model | Job | Cost (₹) |
+|---|---|---|---|
+| Microcontroller | ESP32 DevKit V1 (or ESP32-S3) | Runs everything | 400–900 |
+| Pressure transducer | 0–10 bar (0–1 MPa), G1/4, 0.5–4.5 V, stainless | Reads pressure | 1,100–2,500 |
+| ADC | ADS1115 16-bit (up to 860 samples/s) | Reads pressure precisely | 150–300 |
+| GPS with PPS | NEO-M8N (or NEO-6M) + antenna | Timing and location | 600–1,500 |
+| LoRa | RFM95W / SX1276, set to 865–867 MHz | Sends alerts | 680–850 |
+| LoRa antenna | 868 MHz, outdoor | Range | 100–470 |
+| Optional 4G | SIM7600 / A7670 module | Backup link where LoRa can't reach | 1,500–2,500 |
+| Storage | microSD module + 16 GB card | Saves pressure records | 300–500 |
+| Battery | 3 × 18650 in parallel (or a 12 V pack + solar panel) | Power | 450–1,500 |
+| Power board | TP4056 with protection + MT3608 boost (5 V) | Charging and 5 V rail | 150–300 |
+| Enclosure | IP68 box + cable glands | Flood-proof | 800–1,500 |
+| Fittings | Tee, ball valve, snubber, thread seal | Connects to the pipe | 300–800 |
+| **Total** | | | **≈ 8,000–14,000** |
+
+### 6.2 Stage 3 portable kit node (one unit)
+
+| Part | Suggested model | Job | Cost (₹) |
+|---|---|---|---|
+| Microcontroller | ESP32 DevKit V1 | Records and timestamps | 400–700 |
+| Vibration sensor | Murata 7BB-20-6L0 piezo disc (later: industrial piezo accelerometer) | Hears the pipe | 50–200 |
+| Preamp | MCP6002 rail-to-rail op-amp, 3.3 V, gain ≈ 100 | Boosts the piezo signal | 150–400 |
+| Optional audio ADC | PCM1808 I2S | Cleaner recording | 300–600 |
+| Mount | Strong magnet or hose clamp + grease | Good contact with the pipe | 100–300 |
+| GPS with PPS | NEO-M8N + antenna | Matches the two nodes' clocks | 600–1,500 |
+| Storage | microSD + 16 GB card | Saves raw clips | 300–500 |
+| Radio | RFM95W LoRa | Sends summaries | 680–850 |
+| Battery & power | 18650 × 2 + TP4056 + MT3608 | Portable power | 350–600 |
+| Case | IP67/IP68 handheld box | Field use | 500–1,000 |
+| **Total** | | | **≈ 4,500–8,000** |
+
+Kit extras: a ground microphone or listening stick (₹5,000–15,000, or a DIY piezo stethoscope), and a laptop for correlation.
+
+### 6.3 Gateway and software
+
+| Item | Detail | Cost (₹) |
 |---|---|---|
-| Acoustic (leak sound) | 40% | Cross-correlation finds a clear match |
-| Pressure drop | 20% | Average pressure falls more than 0.1 bar |
-| Excess night flow | 20% | Zone inflow is more than 0.4 L/s above normal (night only) |
-| Branch water balance | 20% | Missing water is above the branch allowance |
+| LoRa gateway | ESP32 + RFM95W + Wi-Fi/4G uplink (one per few km) | 1,500–3,500 each |
+| Server | Free tier cloud or a college PC: database + dashboard | 0–1,000/month |
+| Dashboard | Web app with GPS map, section status, alerts | Built by team |
 
-Example: *"Confidence 100% · 4 of 4 signals agree."* Crews can attend high-confidence alerts first.
+### 6.4 Prototype (what we build now)
 
-Typical scores in the prototype:
-
-| Situation | Night | Day |
+| Item | Qty | Cost (₹) |
 |---|---|---|
-| Medium or large leak | 100% | 80% |
-| Small leak | 100% | 40% (sound hidden by noise, so only the branch is known) |
-| Illegal tap | 40% | 20% |
+| Combined node (pressure + vibration + GPS-PPS + LoRa + SD, IP68) | 2 | 11,800–19,800 |
+| Gateway | 1 | 1,500–2,500 |
+| Test rig (20–30 m GI pipe, valves, fittings) | 1 | 1,500–3,000 |
+| **Total** | | **≈ 15,000–25,000** |
 
-An illegal tap scores low because it makes no leak sound, so only the water-flow checks can see it.
-
-### 3.7 Severity and water-loss estimate
-- Classifies each leak as **Low / Medium / High**.
-- Estimates loss in **litres per hour** and **m³ per day**, so the city can see the cost of waiting.
-
-### 3.8 Secure, tamper-proof sensor data (cybersecurity layer)
-- Every packet is signed with **HMAC-SHA256**. Each sensor node and flow meter has **its own key**, so a key stolen from one device cannot be used to imitate another.
-- The server checks every signature and **rejects fake or altered packets**, such as someone sending false "all normal" readings to hide a leak or theft.
-- Packets are numbered and a number cannot be used twice, so a genuine old packet **cannot be recorded and sent again**.
-- Raw audio never leaves the node. Only scores and alerts are sent, which protects privacy and saves bandwidth.
-- Treats water infrastructure as critical infrastructure.
-
-### 3.9 Pipe risk map and replacement priority
-- Each pipe gets a risk score based on **age**, **material** (old cast iron corrodes fastest) and **past leak history**.
-- The map can be switched to colour pipes by risk.
-- A ranked list shows which pipes to replace first, so the city can spend its budget where failures are most likely.
-- Each confirmed repair updates that pipe's history, so the ranking improves over time.
-
-### 3.10 Live control-room dashboard
-- Real street map of T. Nagar (OpenStreetMap) that works offline, with the water source, supply main, flow meters, sensor nodes, pipes and pipe lengths.
-- Node colours: blue = normal, orange = elevated, red = leak noise (3 high readings in a row).
-- One plain instruction for the repair crew beside the map, such as "Dig 80 m from N2", with the water lost, time found and position.
-- Dial gauges for the master meter and both branch sub-meters, showing water flowing in, water counted by home meters, and the gap between them.
-- Confidence score with the measured value behind each of the four signals. Several leaks can be active at once.
-- Cross-correlation chart showing the peak that marks the leak.
-- Live sound-level graph for any selected node.
-- Secure packet log showing verified and rejected packets, the device that signed each one, and why a packet was rejected.
-- **Mark repaired** button to close alerts and record repairs.
-
-### 3.11 Low power, long range
-- **LoRa** radio covers long distances with very little power, suitable for city-wide coverage.
-- Nodes sleep most of the day and wake for the night listening window, which extends battery life.
+The prototype node combines Stage 2 and Stage 3 in one box, so it can show both jobs on the test pipe.
 
 ---
 
-## 4. Working Prototype
+## 7. How the leak spot is found
 
-A working **web prototype** shows the full idea in a browser with simulated sensor data:
+Two nodes A and B, a pipe length L apart, both timestamp the leak sound with GPS-PPS. Cross-correlation (GCC-PHAT) finds Δt, how much later the sound reaches B than A.
 
-| Prototype action | What it demonstrates |
+$$x = \frac{L - c\,\Delta t}{2}$$
+
+- x = distance of the leak from node A
+- c = wave speed along the pipe, **measured on site** (about 1,250 m/s on metal, 350–400 m/s on PVC/PE)
+
+**Example:** L = 250 m, c = 1,000 m/s, Δt = 0.1 s → x = (250 − 100) ÷ 2 = **75 m from A**.
+
+**Timing error:** position error = c × timing error ÷ 2. At 1,200 m/s, a 1 ms error moves the answer by **0.6 m**.
+
+---
+
+## 8. Wiring (prototype combined node, ESP32 DevKit V1)
+
+| Part | Part pin | ESP32 pin | Notes |
+|---|---|---|---|
+| ADS1115 | VDD, GND | 3V3, GND | |
+| ADS1115 | SDA, SCL | GPIO 21, 22 | I²C |
+| ADS1115 | ALERT/RDY | GPIO 35 | Sample-ready interrupt |
+| ADS1115 | ADDR | GND | Address 0x48 |
+| Pressure sensor | +, − | 5 V rail, GND | Needs 5 V |
+| Pressure sensor | Signal | ADS1115 A0 via divider | 10 kΩ top / 20 kΩ bottom: 4.5 V → 3.0 V |
+| Piezo | Two wires | Preamp input | 1 MΩ to a 1.65 V bias |
+| Preamp | Output | GPIO 36 (VP) | Fast ADC, ~8,000 samples/s |
+| GPS | VCC, GND | 3V3, GND | Check module voltage |
+| GPS | TX, RX | GPIO 16, 17 | Serial 2 |
+| GPS | PPS | GPIO 34 | Timing pulse |
+| LoRa RFM95W | VCC, GND | 3V3, GND | Never 5 V |
+| LoRa RFM95W | SCK, MISO, MOSI | GPIO 18, 19, 23 | SPI |
+| LoRa RFM95W | NSS, RST, DIO0 | GPIO 5, 14, 26 | |
+| microSD | SCK, MISO, MOSI, CS | GPIO 18, 19, 23, 13 | Shares SPI |
+
+**Power:** 3 × 18650 in parallel → TP4056 → MT3608 set to 5.0 V → ESP32 VIN, pressure sensor, SD. The ESP32 board makes 3.3 V for the rest. All grounds common.
+
+**Rule:** no ESP32 pin may see more than 3.3 V.
+
+---
+
+## 9. Firmware
+
+1. **Time:** read GPS time; capture each PPS edge in an interrupt and save the sample number recorded at that instant.
+2. **Drift correction:** count samples between PPS pulses to get the true sample rate each second, and use it instead of the nominal rate.
+3. **Supply-aware:** listen only when pressure is above a set level (e.g. 0.5 bar) and steady for 20–30 minutes.
+4. **Pressure loop:** 250–500 samples/s into a 20 s ring buffer.
+5. **Burst trigger:** a fast pressure drop saves 10 s before and after to SD and sends an alert at once.
+6. **Vibration clips:** while the pipe is full, both nodes record 10–30 s at ~8,000 samples/s, starting on the same GPS second. Raw clip to SD; only a summary over LoRa.
+7. **Learn normal:** keep hourly averages; flag a leak only if it stays abnormal across several days.
+8. **Security:** every packet signed with HMAC-SHA256 using a per-node key and a packet counter, so fake or replayed packets are rejected.
+9. **Laptop/server:** Python (numpy, scipy) aligns clips by GPS time, runs GCC-PHAT, and applies the formula.
+
+**Libraries:** Arduino-ESP32, Adafruit_ADS1X15, TinyGPSPlus, RadioLib (or LoRa by sandeepmistry), SD, mbedtls.
+
+**Honest line for judges:** "Microsecond timing is the target. Our test-rig results will show the location error we actually get."
+
+---
+
+## 10. Web prototype (software demo, built and tested)
+
+A working web dashboard at `localhost:3000` (plain JavaScript: `index.html`, `app.js`, `map-data.js`, `trunk.js`, `styles.css`). **The streets are real (OpenStreetMap, T. Nagar); the pipes, sensors and readings are simulated.**
+
+### 10.1 What the street-zone view shows (T. Nagar)
+
+| Stage | In the prototype |
 |---|---|
-| Opens with a leak on pipe N2–N5 | Detection → localisation → alert, automatically |
-| Click any pipe | Add one or more leaks anywhere and watch them get found |
-| Night / Day switch | Why night listening matters: in daytime noise a small leak is traced only to its branch, and is pinpointed after switching to night |
-| Untick "Show real leak spot" | Shows only what the system has worked out, as in real life |
-| Water source, meters and dial gauges | Water enters from a lake, passes the master meter and splits into two metered branches. The gap on each dial is the missing water |
-| Water meters tab | Master meter, sub-meters and home meters; flags the branch with missing water (click a branch to highlight it on the map) |
-| Flow into the zone chart | Minimum night flow showing hidden loss |
-| Add illegal tap | Water goes missing with no leak sound, flagged as possible theft |
-| Send fake packet | Three attacks in turn: a made-up signature, another node's stolen key, and an old packet sent again. All are rejected |
-| Pipes to replace tab | Risk map and replacement priority list |
-| Mark repaired / Repair all | Closing alerts and building leak history |
+| **1. Flow balance** | Branch A and B meters vs. home meters; flow into the zone vs. normal night use; "missing water" flag when the gap is above the allowed 0.4 L/s or 3% |
+| **2. Pressure loggers** | 9 loggers (N1–N9) at street junctions read pressure and sound. When none hears the leak, the pipe whose two end loggers show the biggest pressure drop is shown as the **Suspect section** |
+| **3. Portable kit** | **Deploy portable kit** button clamps kit nodes (K1, K2…) along the suspect pipe. The two loudest neighbouring nodes are cross-correlated and the leak spot is shown as "Dig X m from N2" |
 
-### 4.1 What is calculated and what is simulated
-**Calculated by the prototype:** the leak score rule (3 in a row above 1.5), cross-correlation of two noisy recordings, the distance formula, all four confidence signals, the water balance, and packet signing and checking.
+Other features:
+- **Pipe material matters:** each pipe has its own sound speed and hearing range (ductile iron 1,250 m/s / 99 m; cast iron 1,200 m/s / 38 m; HDPE/PVC 400 m/s / 16 m). Kit spacing follows it: about 158 m, 61 m and 26 m.
+- **GPS-PPS timing:** clock error between nodes set to 0.1 ms.
+- **Night/day switch:** daytime traffic noise lowers the leak score; a one-off loud truck is filtered by the 3-readings-in-a-row rule.
+- **Correlation chart and formula** shown for every located leak.
+- **Illegal tap:** branch water missing with no leak sound.
+- **Pipe risk table:** age, material and past leaks give a risk score for replacement planning.
+- **Security log:** alerts signed with HMAC-SHA256 per device; "Send fake packet" tests a made-up signature, a stolen key and a replayed packet, and each is blocked.
 
-**Real:** the streets, buildings and parks on the map, from OpenStreetMap. Each pipe follows a real street and its length is measured along it.
+### 10.2 What the "25 km main" tab shows (Stages 1 and 2 at trunk scale)
 
-**Simulated:** the pipes and sensors themselves and their material, age and leak history, sound recordings, pressure and flow readings, leaks and losses. The lake on the map (Chembarambakkam) is an example source and is not drawn to scale.
+- A schematic 25 km main from Chembarambakkam with **2 flow meters and 18 pressure loggers** every 1.5 km.
+- **Simulate burst:** the two loggers either side see the pressure drop first; the section is boxed and the spot is estimated with x = (L − cΔt) ÷ 2 (pressure-wave speed 1,000 m/s), with an error estimate.
+- **Simulate slow leak:** shows meter imbalance with no pressure drop, and shows when a leak is **too small for the meters' ~1.5% error** (the honest limit).
 
-### 4.2 Simulation results
-- In night tests with one to five leaks at a time, every leak was found on the correct pipe. The average error was about 1 m and the largest was under 4 m, on pipes 204 to 458 m long.
-- In those tests the true sound speed differed from the assumed 1,250 m/s by up to 2% per pipe. Real pipes can differ more, which is why `v` must be calibrated.
-- These results come from simulated data. Accuracy on real pipes still has to be measured in a pilot.
+### 10.3 Test results (simulated)
 
-### 4.3 Differences from a full deployment
-| In the prototype | In a deployment |
+| Test | Result |
 |---|---|
-| Nodes are simulated in the web page | ESP32 nodes clipped to valves and hydrants |
-| The normal sound level is a fixed baseline | Each node learns its own baseline with TinyML |
-| Alerts are signed | Every reading and alert is signed |
-| The server creates new device keys each time the page opens | Each key is stored on its device at installation |
-| Packets travel over the local network | Packets travel over LoRa to a zone gateway |
-| Node.js server | Python server with a time-series database |
+| Demo start: cast-iron N2–N5, leak 79.7 m from N2 | Fixed loggers can't hear it → suspect section North Usman Rd → kit of 5 nodes → "Dig 80 m from N2", under 1 m off |
+| Ductile-iron N3–N4, leak in the middle | Heard by fixed loggers directly: "Dig 122 m from N3" |
+| Plastic N4–N6 (458 m) | Only the kit finds it: 19 nodes, 3 moves of an 8-node kit → 182 m (real 183 m) |
+| Daytime, cast iron | Kit still finds it: 84 m from N2 |
+| 25 km main, burst | Correct 1.5 km section every run; spot within about 30–45 m |
+
+### 10.4 Demo script for the judges
+
+1. Open the app: "Branch B is missing water and pressure is down, but no logger hears the leak."
+2. Point to **Suspect section: North Usman Rd** (Stage 2).
+3. Click **Deploy portable kit** → "Dig 80 m from N2". Open "How it was located" for the correlation and formula (Stage 3).
+4. Click a ductile-iron pipe (heard directly) and a plastic pipe (kit only) to show that material matters.
+5. Open **25 km main**: simulate a burst, then a slow leak to show the limit.
+
+### 10.5 Known simplifications
+
+- All readings are simulated; no hardware is connected yet.
+- Kit results are dashboard notes (not signed), because kit nodes don't have server keys yet.
+- The kit picks the right pair from loudness, like a crew would.
+- The street zone is treated as 24x7 supply (like the T. Nagar pilot), so night listening works. In alternate-day areas, loggers listen only while the pipe is full.
+- The 25 km main is schematic, not to scale.
+
+### 10.6 Features for the full version
+
+- GPS map of the whole network, coloured by section status (normal / watch / alert).
+- Live data from real loggers and Metrowater bulk meters.
+- Pressure graphs per logger, with burst markers.
+- Work-order list for crews.
 
 ---
 
-## 5. Technology Stack
+## 11. Testing plan
 
-| Layer | Technology |
+**Test rig:** 20–30 m of 1-inch GI pipe from a tap or tank, with three drilled holes (1, 2, 3 mm) at known distances, each with a plug. A node clamped at each end; the pressure sensor on a tee near node A.
+
+| # | Test | What it shows |
+|---|---|---|
+| 1 | Water off, then on with no leak | Background noise and normal pressure |
+| 2 | Tap the pipe with a spanner at a known point | Wave speed c |
+| 3 | Open each hole one at a time | Leak sound level and range |
+| 4 | Compute position | Location error in metres |
+| 5 | Snap the end valve open fast | Burst pressure signature |
+| 6 | Run a pump or tap nearby | False-alarm patterns |
+| 7 | Repeat on PVC | How much worse plastic is |
+
+Record hole size, pressure, true distance, found distance and error for every run. **This table is the main proof for the judges.**
+
+---
+
+## 12. Cost for a 25 km main *(estimates)*
+
+| Item | Qty | Cost |
+|---|---|---|
+| Flow meters | 2 | Existing Metrowater bulk meters |
+| Pressure loggers | 18 | ₹1.4–2.5 lakh in parts; **≈ ₹6–12 lakh installed** |
+| Gateways | 4–6 | ₹10,000–20,000 |
+| Portable kit | 8 nodes + ground mic | ₹50,000–1 lakh |
+| Software | | Built by team; small hosting cost |
+
+Compared with permanent vibration nodes everywhere (₹8 lakh to over ₹60 lakh, with gaps), this uses about 20 fixed devices.
+
+**Payback:** a zone-scale rollout of ₹1–4 crore could pay back in about 1–4 years. *This is a projection from our assumptions about water saved and its cost, not a measured saving.*
+
+---
+
+## 13. Limitations (say these openly)
+
+1. Slow, small leaks show up only in the Stage 1 balance, and only once larger than the meters' error (~1–2% of flow).
+2. Pressure loggers catch bursts far better than seepage.
+3. Clip-on sensors hear little on large steel trunk mains; hydrophones may be needed.
+4. Hearing-range figures come from specific field tests and vary with conditions.
+5. Supply timings vary by area; confirm with CMWSSB data.
+6. Field installation needs CMWSSB permission and access to meters and air valves.
+7. Timing accuracy depends on firmware (PPS capture, drift correction) and must be proven on the rig.
+8. Flooded chambers and city noise need IP68 boxes and false-alarm filtering.
+9. Cost and payback figures are estimates.
+
+---
+
+## 14. Judge Q&A
+
+| Question | Answer |
 |---|---|
-| Sensor node | ESP32 microcontroller, piezo / accelerometer vibration sensor, pressure transducer, Li-ion battery (optional solar) |
-| On-device AI | TinyML (TensorFlow Lite for Microcontrollers / Edge Impulse) for anomaly scoring |
-| Communication | LoRa / LoRaWAN to a zone gateway |
-| Security | HMAC-SHA256 packet signing, one key per device, packet numbering against replay, server-side verification |
-| Backend | Python (FastAPI / Flask), NumPy / SciPy for cross-correlation |
-| Database | PostgreSQL / TimescaleDB for time-series readings |
-| Dashboard | HTML, CSS, JavaScript, SVG map and charts, OpenStreetMap street data |
-| Prototype | Browser-based simulation with a small Node.js server that checks packet signatures (no hardware needed) |
+| Why not sensors every few metres? | Leak sound carries only tens of metres; that needs hundreds of nodes. We find the section first, then listen only there. |
+| How do you cover 25 km? | Flow meters cover it as one block; ~18 pressure loggers split it into 1.5 km sections; the kit pinpoints inside a flagged section. |
+| How do you sync nodes? | GPS-PPS timing pulses captured in hardware, with drift correction each second. |
+| How accurate is the location? | 1 ms timing error ≈ 0.6 m. Our test rig measures the real error. |
+| Water is off most of the time. | The system is supply-aware: it listens only when the pipe is full and steady. |
+| What about theft? | Branch water balance flags branches that take more than their meters show. |
+| What about false alarms? | It learns the normal pattern per hour, needs several days of abnormal readings, and checks pressure and flow together. |
+| Can someone fake the data? | Every packet is signed with HMAC-SHA256 and a counter; fakes and replays are rejected. |
+| Does it work on plastic pipes? | Shorter range, so the kit nodes go closer together (~30 m). |
+| Cost? | Prototype ₹15–25k; 25 km main ≈ ₹6–12 lakh installed (estimate). |
+| Who installs it? | Pilot with CMWSSB in a 24x7 zone (e.g. Area XIII or the T. Nagar pilot). |
+| Do you have a working demo? | Yes: a web prototype on real T. Nagar streets shows all three stages, plus a 25 km main view. Readings are simulated; hardware is the next step. |
 
 ---
 
-## 6. Innovation and Uniqueness
+## 15. Roadmap
 
-1. **Affordable:** built from off-the-shelf parts, estimated at a few thousand rupees per node (to be confirmed with real component prices), compared with imported correlator equipment costing lakhs.
-2. **No digging:** nodes attach to existing valves and hydrants.
-3. **Four detection techniques in one system:** acoustic correlation, pressure monitoring, minimum night flow and branch water balance. Most low-cost solutions use only one.
-4. **Leak vs theft:** missing water with no leak sound is flagged as a possible illegal connection.
-5. **Confidence-scored alerts:** crews see how sure the system is, and the reading behind each signal, before they dig.
-6. **Edge AI:** only scores and alerts are sent, not raw audio, which saves battery and bandwidth and protects privacy.
-7. **Secure by design:** every device signs with its own key, so one stolen key cannot fake the rest of the network.
-8. **Prevention as well as detection:** the risk map helps cities replace the worst pipes before they fail.
+1. **Lab loop (now):** two nodes on the test rig; measure wave speed, location error and burst signatures.
+2. **Pilot:** one 24x7 supply zone or a short trunk section with CMWSSB; loggers at air valves; kit used on alerts.
+3. **Grow zone by zone:** add sections, link to Metrowater's bulk meters, train crews on the kit.
 
 ---
 
-## 7. Expected Impact
+## 16. Sources to cite (verify each before presenting)
 
-### 7.1 For the city / water utility
-- Leaks found days or weeks earlier, before supply failure or road collapse.
-- Less treated water and pumping energy wasted, so lower operating cost.
-- Planned repairs at an exact spot instead of emergency digging.
-- Data-driven pipe replacement planning.
-
-### 7.2 For citizens
-- More reliable water supply and pressure, especially for homes at the end of the line.
-- Fewer road cave-ins and less traffic disruption from repairs.
-- Lower risk of contaminated water entering pipes during low pressure.
-
-### 7.3 For the environment
-- Less water drawn from rivers, lakes and groundwater.
-- Lower energy use and emissions from treatment and pumping.
-
-### 7.4 UN Sustainable Development Goals
-| SDG | Link |
-|---|---|
-| **SDG 6** — Clean Water and Sanitation | Reduces water loss, improves supply |
-| **SDG 9** — Industry, Innovation and Infrastructure | Low-cost smart monitoring for ageing infrastructure |
-| **SDG 11** — Sustainable Cities and Communities | Safer roads, more resilient urban services |
-| **SDG 12** — Responsible Consumption and Production | Cuts waste of treated water and energy |
-
----
-
-## 8. Feasibility
-
-- **Technical:** acoustic leak correlation and night-flow analysis are established methods used by water utilities. LeakLens makes them cheaper and combines them.
-- **Hardware:** all parts are commonly available in India.
-- **Deployment:** can start with one pilot zone (District Metered Area) and grow street by street.
-- **Integration:** uses existing valves, hydrants and inlet flow meters. Sub-meters are added only at main junctions, not on every pipe.
-
----
-
-## 9. Challenges and How We Address Them
-
-| Challenge | Approach |
-|---|---|
-| Background noise (traffic, pumps, household use) | Night listening window, learned baselines, 3-in-a-row rule |
-| Sound speed varies by pipe material and size | Calibrate `v` per pipe type; allow manual correction from confirmed repairs |
-| Plastic pipes carry sound poorly | Place nodes closer together on PVC/HDPE lines; rely more on pressure and night flow |
-| Small leaks hidden by daytime noise | Pressure and branch balance flag the branch by day; night listening finds the exact spot |
-| Battery life | Sleep in the day, wake at night, send only alerts |
-| Tampering / fake data | HMAC signing with one key per device, packet numbering, and server-side verification |
-| Many homes have no water meter | Start with master + junction sub-meters; add home smart meters gradually; the acoustic layer works without them |
-| Meter readings at different times | Smart meters send readings for the same time window; compare averages, not single readings |
-| Old meters read low | Allowance per branch of 0.4 L/s or 3% of flow, whichever is larger; flag branches only above it |
-| Accurate pipe maps not always available | Start with known trunk lines; improve the map as repairs are logged |
-
----
-
-## 10. Future Scope
-
-- **Pressure-wave (transient) detection** to catch sudden bursts the moment they happen.
-- **Machine-learning classifier** trained on real leak recordings to separate leaks from pumps, valves and other noises.
-- **Citizen reporting app** so residents can report low pressure or visible water, feeding into the same dashboard.
-- **SMS / WhatsApp alerts** to repair crews with map links.
-- **Integration with GIS** systems already used by municipal corporations.
-- **Automatic meter-error calibration** using confirmed repairs and known-good periods.
-
----
-
-## 11. Summary
-
-> **LeakLens uses meters to find how much water is missing and in which branch, hears the hiss of the leak, confirms it with pressure data, finds its exact spot by measuring which of two sensors heard it first, and sends a secure alert so the city can fix it before water, money and roads are lost.**
+- IWA AQUA (2026): acoustic leak detection ranges by pipe material.
+- CMWSSB / Metrowater notices (Dec 2026): alternate-day supply schedule; bulk meter installation (456 meters, ₹44.93 crore).
+- World Bank: non-revenue water estimates for Indian cities.
+- CMWSSB: Minjur desalination cost per kL.
+- CMWSSB: Area XIII 24x7 contract (₹344.64 crore, NRW target below 20%); WATCO 24x7 pilot.
+- News reports: Arumbakkam contamination (Mar 2026); illegal suction motor seizures.
+- Research paper on MEMS accelerometer (ADXL345) leak detection accuracy: confirm the exact paper and conditions.
+- India's licence-free LoRa band: 865–867 MHz.
