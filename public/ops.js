@@ -12,6 +12,12 @@
   const inr = (n) => `₹${(Math.round(n / 100) * 100).toLocaleString("en-IN")}`;
   const num = (n, d = 0) => n.toLocaleString("en-IN", { minimumFractionDigits: d, maximumFractionDigits: d });
 
+  // "₹2,000–6,800" or, from a lakh up, "₹1.3–4.4 lakh".
+  function inrRange(a, b) {
+    if (b >= 100000) return `₹${(a / 100000).toFixed(1)}–${(b / 100000).toFixed(1)} lakh`;
+    return `${inr(a)}–${inr(b).slice(1)}`;
+  }
+
   // Water a leak of `lps` litres a second loses in a day, and what that water costs.
   function savings(lps) {
     const kld = lps * 86.4;
@@ -19,11 +25,13 @@
       kld,
       low: kld * COST_LOW,
       high: kld * COST_HIGH,
-      text: `${num(kld)} kL a day, about ${inr(kld * COST_LOW)}–${inr(kld * COST_HIGH)} a day`
+      text: `${num(kld)} kL a day, about ${inr(kld * COST_LOW)}–${inr(kld * COST_HIGH)} a day`,
+      short: `${num(kld)} kL/day · ${inrRange(kld * COST_LOW, kld * COST_HIGH)}/day`
     };
   }
 
   // Low pressure can pull dirty groundwater in through the same crack.
+  const CONTAMINATION_SHORT = "⚠ Low pressure: flush and test water before restoring supply.";
   const CONTAMINATION_NOTE =
     "Low-pressure risk: dirty water can be pulled in through the break. Flush the pipe and test water quality before restoring supply.";
 
@@ -64,6 +72,38 @@
         tr.appendChild(td);
       });
       tbody.appendChild(tr);
+    }
+    const weak = rows.filter((r) => r.status !== "OK").length;
+    return `${rows.length} of ${rows.length} online` + (weak ? `, ${weak} need attention` : ", all healthy");
+  }
+
+  // Compact version for the one-screen layout: one chip per device, problems listed below.
+  function renderHealthChips(grid, issues, devices, tick) {
+    const rows = deviceHealth(devices, tick);
+    grid.innerHTML = "";
+    issues.innerHTML = "";
+    for (const r of rows) {
+      const chip = document.createElement("div");
+      const bad = r.status !== "OK";
+      chip.className = `device-chip${bad ? " is-bad" : ""}`;
+      chip.title = `${r.id}, ${r.where}: battery ${r.battery}%, last report ${r.lastSec} s ago, ${r.link} ${r.rssi} dBm, ${r.status}`;
+      const id = document.createElement("strong");
+      id.textContent = r.id;
+      const meta = document.createElement("span");
+      meta.textContent = `${r.battery}% · ${r.lastSec}s`;
+      const bat = document.createElement("i");
+      bat.className = "device-bat";
+      bat.innerHTML = `<b style="width:${r.battery}%"></b>`;
+      const link = document.createElement("span");
+      link.className = "device-link";
+      link.textContent = `${r.link} ${r.rssi} dBm`;
+      chip.append(id, meta, bat, link);
+      grid.appendChild(chip);
+      if (bad) {
+        const li = document.createElement("li");
+        li.textContent = `${r.id} (${r.where}): ${r.status}, battery ${r.battery}%, ${r.link} ${r.rssi} dBm`;
+        issues.appendChild(li);
+      }
     }
     const weak = rows.filter((r) => r.status !== "OK").length;
     return `${rows.length} of ${rows.length} online` + (weak ? `, ${weak} need attention` : ", all healthy");
@@ -281,7 +321,9 @@
     savings,
     inr,
     CONTAMINATION_NOTE,
+    CONTAMINATION_SHORT,
     renderHealthTable,
+    renderHealthChips,
     createOrder,
     openDialog,
     closeByKey,

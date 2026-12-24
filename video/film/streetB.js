@@ -149,7 +149,7 @@ export function streetB(renderer, env, H) {
   const beams = []; for (const s of sats) for (const l of loggers) { if ((s === sats[0] && l === loggers[1]) || (s === sats[2] && l === loggers[0])) continue; const m = new THREE.Mesh(Cy(.03, .03, 1, 10, true), sm({ uT: U.uT, uO: u(0), uH: u(0) }, VS, `varying vec2 vUv;uniform float uT,uO,uH;void main(){float p=pow(.5+.5*sin((vUv.y+uT*.42)*6.283*2.),24.);gl_FragColor=vec4(vec3(1.,.66,.22)*(.55+p*3.2+uH*2.2)*uO,1.);}`)); m.frustumCulled = false; m.renderOrder = 16; S.add(m); beams.push({ m, s, l }); }
   // 10 km section marker
   const dim = new THREE.Group(); S.add(dim); const dmt = new THREE.MeshBasicMaterial({ color: col(C.amber).multiplyScalar(1.6), transparent: true, depthWrite: false }); const dl = add(Bx(1, .05, .05), dmt, 0, 0, 0, dim); const d1 = add(Bx(.06, .8, .06), dmt, 0, 0, 0, dim), d2 = add(Bx(.06, .8, .06), dmt, 0, 0, 0, dim); dim.position.set(0, PY - 1.85, 3.1);
-  const l15 = label((c, w, h) => { c.fillStyle = '#ffc765'; c.font = `600 150px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#000'; c.shadowBlur = 24; c.fillText('10 km', w / 2, h / 2 + 8); }, 640, 220, 4.6); l15.position.set(3, PY - 2.85, 3.3); S.add(l15);
+  const l15 = label((c, w, h) => { c.fillStyle = '#ffc765'; c.font = `600 150px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.shadowColor = '#000'; c.shadowBlur = 24; c.fillText('1.5 km', w / 2, h / 2 + 8); }, 640, 220, 4.6); l15.position.set(3, PY - 2.85, 3.3); S.add(l15);
 
   // --- portable kit
   const kit = [SA, SB].map((x, i) => { const g = new THREE.Group(); g.position.set(x, PY, 0); S.add(g); const Y = std(0xffc400, .34, .05), K = std(0x15171b, .5, .2), st = std(0xaab4c0, .25, .95); const band = add(new THREE.CylinderGeometry(1.045, 1.045, .36, 72, 1, true), K, 0, 0, 0, g); band.rotation.z = PI / 2; for (const s of [-.2, .2]) { const t = add(new THREE.TorusGeometry(1.045, .035, 10, 72), Y, s, 0, 0, g); t.rotation.y = PI / 2; }
@@ -205,5 +205,7 @@ export function streetB(renderer, env, H) {
     const fr = t > 32.6; S.userData.front.forEach(m => m.visible = fr); slabF.visible = t > 32.5; carsF.forEach(c => { c.g.visible = fr; c.g.position.set(((c.x + c.v * (t - 34) + 260) % 90) - 40, 0, c.z); }); cars.forEach(c => c.g.position.set(((c.x + c.v * (t - 16) + 400) % 130) - 75, 0, c.z));
     const tk = 1 - Math.pow(1 - clamp((t - 34.3) / 1.3), 3); tab.visible = t > 34.3; if (tab.visible) { const D = 9; tab.position.set(lerp(9, 3.55, tk), -1.42 + Math.sin(t * .9) * .03, -D); tab.rotation.set(-.06, -.30 + .06 * Math.sin(t * .5), .015); tab.scale.setScalar(1.17); drawTab(t); } } };
   const ropen = { value: 0 }; const ob = road.onBeforeCompile; road.onBeforeCompile = s => { ob(s); s.uniforms.uOp = ropen; };
+  // Handles for the 90 s film (story.js), which restages this scene.
+  api.parts = { U, kit, loggers, shells, spray, leakL, redL, extras: [eq, dA, dg, cross, pin, post, drop, holo, dim, l15, tab, ...arcs, ...sats, ...beams.map(b => b.m)], CP };
   return api;
 }

@@ -1,0 +1,47 @@
+{
+  "note": "Narration, one sentence per cue: [id, spoken text, pause after in seconds]. Visuals in cut90.js follow the cue ids, so a changed line keeps its picture in step.",
+  "start": 1.0,
+  "end": 4.0,
+  "cues": [
+    ["a1", "This is T. Nagar, one of the busiest parts of Chennai.", 0.4],
+    ["a2", "In this city, many people have to buy water by the lorry.", 0.4],
+    ["a2b", "Yet about a third of the water the city treats earns nothing. Some of it leaks away, under the road.", 0.6],
+    ["a3", "Here is one of those leaks.", 0.5],
+    ["a4", "The pipe is cracked, but the water soaks into the soil. Nobody on the road can see it.", 0.4],
+    ["a5", "And nobody can dig up a whole street just to look for it.", 1.0],
+
+    ["b1", "A leak does make a sound, and a sensor on the pipe can hear it.", 0.4],
+    ["b2", "But the sound fades quickly. On a cast iron pipe, it is lost after about forty metres.", 0.7],
+    ["b3", "To listen everywhere, you would need a sensor every few dozen metres, on every street.", 1.0],
+
+    ["c1", "So LeakLens narrows the search first, in three steps.", 0.4],
+    ["c2", "Is water missing?", 0.5],
+    ["c3", "Which pipe is it?", 0.5],
+    ["c4", "And only then, exactly where?", 1.0],
+
+    ["d1", "Step one. The water for these streets comes in through one meter, here.", 0.4],
+    ["d2", "It counts 3.2 litres going in every second.", 0.5],
+    ["d3", "But the meters in the homes add up to only 1.6.", 0.5],
+    ["d4", "So half of the water is escaping, somewhere in these streets.", 1.1],
+
+    ["e1", "But there are six pipes here. Step two is to find the right one.", 0.5],
+    ["e2", "At each street corner, a small logger measures the water pressure.", 0.4],
+    ["e3", "When a pipe leaks, the pressure drops, and it drops most at the two ends of that pipe.", 0.5],
+    ["e4", "The biggest drops are here, and here. So the leak is in the pipe between them.", 1.1],
+
+    ["f1", "That pipe is 210 metres long. Still far too much road to dig.", 0.5],
+    ["f2", "So for step three, the crew clamps a few sensors onto that one pipe.", 0.6],
+    ["f3", "Now watch the sound of the leak. It travels along the pipe, both ways.", 0.5],
+    ["f4", "It reaches the nearer sensor first. The other one hears it about a fiftieth of a second later.", 0.8],
+    ["f5", "That delay gives the distance. The leak is 19 metres from the first sensor.", 0.7],
+    ["f6", "On the map, that is 80 metres from the street corner.", 1.0],
+
+    ["g1", "Now the crew has one spot to dig, on their phone, and the valves to close first.", 0.5],
+    ["g2", "One small pit, instead of a whole road.", 1.1],
+
+    ["h1", "So: the meters say water is missing. The loggers say which pipe. The sensors say where.", 0.7],
+    ["h2", "Today, LeakLens runs on simulated readings, over real Chennai maps. Next, we test it on a real pipe.", 0.8]
+  ],
+  "hits": [1.3, 4.2],
+  "clips": { "01-tap": ["a2b", "a2b"], "02-lorry": ["a2", "a2"], "03-street": ["a1", "a1"], "05-clamp": ["f2", "f2"], "07-team": ["h2", "h2"] }
+}

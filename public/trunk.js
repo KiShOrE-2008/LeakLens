@@ -7,9 +7,10 @@
   const viewButtons = {
     main: document.getElementById("view-main-btn"),
     zone: document.getElementById("view-zone-btn"),
-    crew: document.getElementById("view-crew-btn")
+    crew: document.getElementById("view-crew-btn"),
+    impact: document.getElementById("view-impact-btn")
   };
-  const viewFromHash = () => ({ "#zone": "zone", "#crew": "crew" })[location.hash] || "main";
+  const viewFromHash = () => ({ "#zone": "zone", "#crew": "crew", "#impact": "impact" })[location.hash] || "main";
 
   function setView(view) {
     document.body.dataset.view = view;
@@ -101,7 +102,7 @@
   ].map((z) => ({ ...z, ...labelAt[z.name] }));
   const zoneStatus = (nrw) => (nrw >= 30 ? "alert" : nrw >= 22 ? "watch" : "normal");
 
-  // Devices on the main, for the Network health tab.
+  // Devices on the main, for the Devices tab.
   const MAIN_DEVICES = [
     { id: "M1", where: "Bulk meter, Chembarambakkam end" },
     ...loggers.map((m, i) => ({
@@ -139,6 +140,12 @@
     timeOut: document.getElementById("supply-time"),
     supplyState: document.getElementById("supply-state"),
     supplyStrip: document.getElementById("supply-strip"),
+    supplyTicks: document.getElementById("supply-ticks"),
+    supplyBubble: document.getElementById("supply-bubble"),
+    supplyTrack: document.querySelector(".supply-track"),
+    supplyPlay: document.getElementById("supply-play"),
+    supplyPlayLabel: document.getElementById("supply-play-label"),
+    supplyJumps: [...document.querySelectorAll(".supply-jump")],
     lead: document.getElementById("main-lead"),
     savedRow: document.getElementById("trunk-saved-row"),
     saved: document.getElementById("trunk-saved"),
@@ -154,7 +161,8 @@
     gapCanvas: document.getElementById("gap-trend-canvas"),
     gapNote: document.getElementById("gap-trend-note"),
     zonesTbody: document.getElementById("zones-tbody"),
-    healthTbody: document.getElementById("main-health-tbody"),
+    healthGrid: document.getElementById("main-health-grid"),
+    healthIssues: document.getElementById("main-health-issues"),
     healthSummary: document.getElementById("main-health-summary")
   };
 
@@ -192,10 +200,18 @@
     return { kind: "full", until: win.to };
   }
 
-  function drawSupplyStrip() {
+  // Supply timeline: the schedule bands sit inside the slider track; drawn once.
+  const SUPPLY_NAMES = ["Morning supply", "Evening supply"];
+  const supplyBands = [];
+  const pct = (min) => `${(min / 1440) * 100}%`;
+  const dur = (m) => {
+    const h = Math.floor(m / 60);
+    const r = m % 60;
+    return h && r ? `${h} h ${r} min` : h ? `${h} h` : `${r} min`;
+  };
+  function buildSupplyTrack() {
     dom.supplyStrip.innerHTML = "";
-    const pct = (min) => `${(min / 1440) * 100}%`;
-    for (const w of SUPPLY) {
+    SUPPLY.forEach((w, i) => {
       const fill = document.createElement("span");
       fill.className = "supply-fill";
       fill.style.left = pct(w.from);
@@ -204,32 +220,87 @@
       full.className = "supply-full";
       full.style.left = pct(w.from + STEADY_MIN);
       full.style.width = pct(w.to - w.from - STEADY_MIN);
+      const label = document.createElement("span");
+      label.className = "supply-band-label";
+      label.textContent = `${SUPPLY_NAMES[i] || "Supply"} ${hhmm(w.from)}–${hhmm(w.to)}`;
+      full.append(label);
       dom.supplyStrip.append(fill, full);
-    }
-    const now = document.createElement("span");
-    now.className = "supply-now";
-    now.style.left = pct(minutes);
-    dom.supplyStrip.append(now);
-    for (const h of [0, 6, 12, 18, 24]) {
+      supplyBands.push({ w, fill, full });
+    });
+    dom.supplyTicks.innerHTML = "";
+    for (let h = 0; h <= 24; h += 3) {
       const tick = document.createElement("span");
       tick.className = h === 0 ? "supply-tick is-start" : h === 24 ? "supply-tick is-end" : "supply-tick";
       tick.style.left = pct(h * 60);
       tick.textContent = String(h).padStart(2, "0");
-      dom.supplyStrip.append(tick);
+      dom.supplyTicks.append(tick);
     }
   }
 
   function renderSupply() {
     const st = supplyState(minutes);
     dom.timeOut.textContent = hhmm(minutes);
-    dom.supplyState.className = `supply-state is-${st.kind}`;
-    dom.supplyState.textContent =
-      st.kind === "full" ? `Main full: loggers listening until ${hhmm(st.until)}`
-      : st.kind === "filling" ? `Filling: loggers start listening at ${hhmm(st.steadyAt)}`
-      : `No supply: loggers asleep until ${hhmm(st.next)}`;
+    dom.supplyBubble.textContent = hhmm(minutes);
+    dom.supplyBubble.style.setProperty("--pos", String(minutes / 1435));
+    dom.supplyState.className = `supply-pill is-${st.kind}`;
+    const nextIn = st.kind === "empty" ? (st.next - minutes + 1440) % 1440 : 0;
+    dom.supplyState.innerHTML = "";
+    const strong = document.createElement("strong");
+    const rest = document.createElement("span");
+    if (st.kind === "full") {
+      strong.textContent = "Listening";
+      rest.textContent = ` · ${dur(st.until - minutes)} left (until ${hhmm(st.until)})`;
+    } else if (st.kind === "filling") {
+      strong.textContent = "Filling";
+      rest.textContent = ` · steady in ${dur(st.steadyAt - minutes)} (${hhmm(st.steadyAt)})`;
+    } else {
+      strong.textContent = "No supply";
+      rest.textContent = ` · next at ${hhmm(st.next)} (in ${dur(nextIn)})`;
+    }
+    dom.supplyState.append(strong, rest);
+    for (const b of supplyBands) {
+      const inFill = minutes >= b.w.from && minutes < b.w.from + STEADY_MIN;
+      const inFull = minutes >= b.w.from + STEADY_MIN && minutes < b.w.to;
+      b.fill.classList.toggle("is-now", inFill);
+      b.full.classList.toggle("is-now", inFull);
+    }
+    // A jump chip is lit while the time is in the part of the day it jumps to.
+    const part = (m) => {
+      const i = SUPPLY.findIndex((w) => m >= w.from && m < w.to);
+      if (i >= 0) return `supply-${i}`;
+      return m < SUPPLY[0].from || m >= SUPPLY[SUPPLY.length - 1].to ? "night" : "between";
+    };
+    for (const j of dom.supplyJumps) j.classList.toggle("is-current", part(Number(j.dataset.jump)) === part(minutes));
     dom.seepBtn.disabled = st.kind !== "full";
     dom.burstBtn.disabled = st.kind === "empty";
-    drawSupplyStrip();
+  }
+
+  // Changing the time: a change of supply state ends whatever was being shown.
+  function setMinutes(min) {
+    const before = supplyState(minutes).kind;
+    minutes = ((Math.round(min / 5) * 5) % 1440 + 1440) % 1440;
+    if (minutes > 1435) minutes = 0;
+    dom.timeInput.value = String(minutes);
+    if (supplyState(minutes).kind !== before) event = null;
+    render();
+  }
+
+  // Play a whole day in about 24 seconds (5 simulated minutes per step).
+  let playTimer = null;
+  function setPlaying(on) {
+    if (on === Boolean(playTimer)) return;
+    if (on) {
+      playTimer = setInterval(() => {
+        if (document.body.dataset.view !== "main" || document.hidden) return;
+        setMinutes(minutes + 5);
+      }, 85);
+    } else {
+      clearInterval(playTimer);
+      playTimer = null;
+    }
+    dom.supplyPlay.setAttribute("aria-pressed", String(on));
+    dom.supplyPlayLabel.textContent = on ? "Pause" : "Play day";
+    dom.supplyTrack.classList.toggle("is-playing", on);
   }
 
   // ---------------------------------------------------------------- Events
@@ -320,10 +391,29 @@
     return e;
   }
 
+  // The saved map is taller than one view. Show a slice of it, centred on the main and the
+  // zones: 406 units tall normally, or as tall as the box on the one-screen layout.
+  const VIEW_FIT = window.matchMedia("(min-width: 1400px) and (min-height: 760px)");
+  let viewY = 0;
+  let viewH = 406;
+  function fitCityView() {
+    let h = 406;
+    const box = dom.svg.parentElement.parentElement;
+    if (VIEW_FIT.matches && box && box.clientWidth > 0 && box.clientHeight > 0) {
+      h = Math.round((CITY.width * box.clientHeight) / box.clientWidth);
+    }
+    viewH = Math.max(300, Math.min(CITY.height, h));
+    const ys = [...ROUTE.map((p) => p.y), ...ZONES.map((z) => cityXY(z.lat, z.lng).y)];
+    const centre = (Math.min(...ys) + Math.max(...ys)) / 2;
+    viewY = Math.max(0, Math.min(CITY.height - viewH, Math.round(centre - viewH / 2)));
+    dom.svg.setAttribute("viewBox", `0 ${viewY} ${CITY.width} ${viewH}`);
+  }
+
   // The city map: real main roads and lakes, the assumed route of the main, its meters and
   // loggers, the street zones, and any flagged section.
   function drawMain() {
     const svg = dom.svg;
+    fitCityView();
     const st = supplyState(minutes);
     const burst = event && event.kind === "burst" ? event : null;
     const listening = st.kind === "full";
@@ -397,7 +487,7 @@
     const metresPerUnit = haversine(p0, { lat: p0.lat, lng: p0.lng + 0.01 }) /
       (cityXY(p0.lat, p0.lng + 0.01).x - cityXY(p0.lat, p0.lng).x);
     const w = 5000 / metresPerUnit;
-    const y = CITY.height - 14;
+    const y = viewY + viewH - 14;
     svgEl(svg, "rect", { class: "scale-bg", x: 6, y: y - 16, width: w + 12, height: 24, rx: 4 });
     svgEl(svg, "path", { class: "scale-line", d: `M12,${y - 4} V${y} H${(12 + w).toFixed(1)} V${y - 4}` });
     svgEl(svg, "text", { class: "scale-text", x: 12 + w / 2, y: y - 5, "text-anchor": "middle" }, "5 km");
@@ -449,10 +539,21 @@
         : "Shaded: where Stage 2 says the burst is · ring: real spot · dot: Stage 2 estimate");
   }
 
+  // On the one-screen layout each chart has a fixed height (data-fit-h) so its tab fits.
+  const FIT = window.matchMedia("(min-width: 1400px) and (min-height: 760px)");
+
+  // On the one-screen layout the chart's box is sized by CSS to fill its tab; draw at that size.
+  function fitChartHeight(canvas, base) {
+    const h = canvas.parentElement ? canvas.parentElement.clientHeight : 0;
+    return h > 20 ? h : base;
+  }
+
   function prepareCanvas(canvas) {
     const parent = canvas.parentElement;
     const cssWidth = Math.max(240, parent.clientWidth || 440);
-    const cssHeight = Math.round(Math.min(240, Math.max(170, cssWidth * 0.28)));
+    const cssHeight = FIT.matches && canvas.dataset.fitH
+      ? fitChartHeight(canvas, Number(canvas.dataset.fitH))
+      : Math.round(Math.min(240, Math.max(170, cssWidth * 0.28)));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
     canvas.width = Math.round(cssWidth * dpr);
     canvas.height = Math.round(cssHeight * dpr);
@@ -603,8 +704,24 @@
     dom.zonesTbody.innerHTML = "";
     for (const r of rows) {
       const tr = document.createElement("tr");
-      const cells = [r.name, fmt(r.lostKld, 0), r.nrwText];
-      for (const c of cells) {
+      const nameTd = document.createElement("td");
+      if (r.live) {
+        const link = document.createElement("button");
+        link.type = "button";
+        link.className = "linklike";
+        link.textContent = `${r.name} →`;
+        link.title = "Open the T. Nagar street view";
+        link.addEventListener("click", () => setView("zone"));
+        nameTd.appendChild(link);
+      } else {
+        nameTd.textContent = r.name;
+        const tag = document.createElement("span");
+        tag.className = "tag";
+        tag.textContent = "sample";
+        nameTd.append(" ", tag);
+      }
+      tr.appendChild(nameTd);
+      for (const c of [fmt(r.lostKld, 0), r.nrwText]) {
         const td = document.createElement("td");
         td.textContent = c;
         tr.appendChild(td);
@@ -615,19 +732,6 @@
       chip.textContent = { normal: "Normal", watch: "Watch", alert: "Alert" }[r.status];
       st.appendChild(chip);
       tr.appendChild(st);
-      const act = document.createElement("td");
-      if (r.live) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "btn";
-        b.textContent = "Open street view";
-        b.addEventListener("click", () => setView("zone"));
-        act.appendChild(b);
-      } else {
-        act.textContent = "Sample data";
-        act.className = "muted";
-      }
-      tr.appendChild(act);
       dom.zonesTbody.appendChild(tr);
     }
   }
@@ -635,7 +739,7 @@
   // ---------------------------------------------------------------- Network health
   let healthTick = 0;
   function renderHealth() {
-    dom.healthSummary.textContent = window.LeakLensOps.renderHealthTable(dom.healthTbody, MAIN_DEVICES, healthTick);
+    dom.healthSummary.textContent = window.LeakLensOps.renderHealthChips(dom.healthGrid, dom.healthIssues, MAIN_DEVICES, healthTick);
   }
 
   // ---------------------------------------------------------------- Logger history (24 h)
@@ -834,7 +938,10 @@
       body.className = "stage-body";
       const head = document.createElement("span");
       head.className = "stage-title";
-      head.textContent = `Stage ${i + 1}: ${STAGE_TITLES[i]}`;
+      const sr = document.createElement("span");
+      sr.className = "visually-hidden";
+      sr.textContent = `Stage ${i + 1}: `;
+      head.append(sr, STAGE_TITLES[i]);
       const status = document.createElement("span");
       status.className = "visually-hidden";
       status.textContent = ` (${STAGE_STATUS_TEXT[step.status]}) `;
@@ -868,7 +975,6 @@
     dom.realRow.classList.add("hidden");
     dom.savedRow.classList.add("hidden");
     dom.foundRow.classList.add("hidden");
-    document.getElementById("trunk-without-row").classList.toggle("hidden", !(ev && ev.kind === "burst"));
     dom.warn.classList.add("hidden");
     dom.woBtn.classList.add("hidden");
     dom.result.textContent = "";
@@ -924,7 +1030,7 @@
         dom.headline.textContent = "Water missing somewhere on the main";
         dom.hint.textContent = "Slow leaks send no pressure wave, so the kit surveys the main section by section.";
         dom.savedRow.classList.remove("hidden");
-        dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).text;
+        dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).short;
         renderStages([
           { status: "done", detail: `${fmt(gap)} L/s missing` },
           { status: "stop", detail: "No pressure drop" },
@@ -950,11 +1056,11 @@
       `Stage 2: ${formula(ev.L, WAVE_MPS, ev.dt, 3)} = ${Math.round(ev.fromA)} m from L${ev.a + 1}.`;
 
     dom.savedRow.classList.remove("hidden");
-    dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).text;
+    dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).short;
     dom.warn.classList.remove("hidden");
-    dom.warn.textContent = window.LeakLensOps.CONTAMINATION_NOTE;
+    dom.warn.textContent = window.LeakLensOps.CONTAMINATION_SHORT;
     dom.foundRow.classList.remove("hidden");
-    dom.found.textContent = ev.kit ? "Under 1 s + 1 kit visit" : "Under 1 s (section)";
+    dom.found.textContent = ev.kit ? "< 1 s + 1 kit visit (usually weeks)" : "< 1 s (usually weeks)";
 
     if (!ev.kit) {
       dom.headline.textContent = `Suspect section: L${ev.a + 1}–L${ev.b + 1}`;
@@ -1032,27 +1138,44 @@
     });
   }
   dom.timeInput.addEventListener("input", () => {
-    const before = supplyState(minutes).kind;
-    minutes = Number(dom.timeInput.value);
-    // A change of supply state ends whatever was being shown.
-    if (supplyState(minutes).kind !== before) event = null;
-    render();
+    setPlaying(false);
+    setMinutes(Number(dom.timeInput.value));
   });
+  dom.supplyPlay.addEventListener("click", () => setPlaying(!playTimer));
+  for (const j of dom.supplyJumps) {
+    j.addEventListener("click", () => {
+      setPlaying(false);
+      setMinutes(Number(j.dataset.jump));
+    });
+  }
+  // The time bubble shows while the slider is in use.
+  for (const ev of ["pointerdown", "focus"]) dom.timeInput.addEventListener(ev, () => dom.supplyTrack.classList.add("is-active"));
+  for (const ev of ["pointerup", "pointercancel", "blur"]) dom.timeInput.addEventListener(ev, () => dom.supplyTrack.classList.remove("is-active"));
   let resizeRaf = null;
+  if (typeof ResizeObserver !== "undefined") {
+    const ro = new ResizeObserver(() => {
+      if (resizeRaf) cancelAnimationFrame(resizeRaf);
+      resizeRaf = requestAnimationFrame(() => { resizeRaf = null; drawTabCharts(); });
+    });
+    for (const c of [dom.traceCanvas, dom.historyCanvas, dom.gapCanvas]) ro.observe(c.parentElement);
+  }
   window.addEventListener("resize", () => {
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = null;
+      drawMain();
       drawTabCharts();
     });
   });
 
+  buildSupplyTrack();
   render();
 
   // Used by the guided demo (demo.js).
   window.LeakLensMain = {
     setView,
     setTime(min) {
+      setPlaying(false);
       minutes = min;
       dom.timeInput.value = String(min);
       event = null;

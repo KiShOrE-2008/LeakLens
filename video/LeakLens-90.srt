@@ -1,0 +1,175 @@
+1
+00:00:01,000 --> 00:00:04,975
+This is T. Nagar, one of the busiest parts of Chennai.
+
+2
+00:00:05,375 --> 00:00:09,350
+In this city, many people have to buy water by the lorry.
+
+3
+00:00:09,750 --> 00:00:13,401
+Yet about a third of the water the city treats earns nothing.
+
+4
+00:00:13,401 --> 00:00:15,675
+Some of it leaks away, under the road.
+
+5
+00:00:16,275 --> 00:00:18,675
+Here is one of those leaks.
+
+6
+00:00:19,175 --> 00:00:22,782
+The pipe is cracked, but the water soaks into the soil.
+
+7
+00:00:22,782 --> 00:00:24,750
+Nobody on the road can see it.
+
+8
+00:00:25,150 --> 00:00:28,750
+And nobody can dig up a whole street just to look for it.
+
+9
+00:00:29,750 --> 00:00:34,050
+A leak does make a sound, and a sensor on the pipe can hear it.
+
+10
+00:00:34,450 --> 00:00:36,410
+But the sound fades quickly.
+
+11
+00:00:36,410 --> 00:00:40,400
+On a cast iron pipe, it is lost after about forty metres.
+
+12
+00:00:41,100 --> 00:00:46,750
+To listen everywhere, you would need a sensor every few dozen metres, on every street.
+
+13
+00:00:47,750 --> 00:00:51,725
+So LeakLens narrows the search first, in three steps.
+
+14
+00:00:52,125 --> 00:00:54,100
+Is water missing?
+
+15
+00:00:54,600 --> 00:00:56,575
+Which pipe is it?
+
+16
+00:00:57,075 --> 00:00:59,850
+And only then, exactly where?
+
+17
+00:01:00,850 --> 00:01:01,419
+Step one.
+
+18
+00:01:01,419 --> 00:01:05,275
+The water for these streets comes in through one meter, here.
+
+19
+00:01:05,675 --> 00:01:09,500
+It counts 3.2 litres going in every second.
+
+20
+00:01:10,000 --> 00:01:13,975
+But the meters in the homes add up to only 1.6.
+
+21
+00:01:14,475 --> 00:01:18,725
+So half of the water is escaping, somewhere in these streets.
+
+22
+00:01:19,825 --> 00:01:21,873
+But there are six pipes here.
+
+23
+00:01:21,873 --> 00:01:24,275
+Step two is to find the right one.
+
+24
+00:01:24,775 --> 00:01:29,025
+At each street corner, a small logger measures the water pressure.
+
+25
+00:01:29,425 --> 00:01:34,600
+When a pipe leaks, the pressure drops, and it drops most at the two ends of that pipe.
+
+26
+00:01:35,100 --> 00:01:37,334
+The biggest drops are here, and here.
+
+27
+00:01:37,334 --> 00:01:39,750
+So the leak is in the pipe between them.
+
+28
+00:01:40,850 --> 00:01:43,472
+That pipe is 210 metres long.
+
+29
+00:01:43,472 --> 00:01:46,275
+Still far too much road to dig.
+
+30
+00:01:46,775 --> 00:01:51,325
+So for step three, the crew clamps a few sensors onto that one pipe.
+
+31
+00:01:51,925 --> 00:01:54,174
+Now watch the sound of the leak.
+
+32
+00:01:54,174 --> 00:01:56,775
+It travels along the pipe, both ways.
+
+33
+00:01:57,275 --> 00:01:59,590
+It reaches the nearer sensor first.
+
+34
+00:01:59,590 --> 00:02:03,425
+The other one hears it about a fiftieth of a second later.
+
+35
+00:02:04,225 --> 00:02:06,414
+That delay gives the distance.
+
+36
+00:02:06,414 --> 00:02:09,625
+The leak is 19 metres from the first sensor.
+
+37
+00:02:10,325 --> 00:02:14,075
+On the map, that is 80 metres from the street corner.
+
+38
+00:02:15,075 --> 00:02:20,250
+Now the crew has one spot to dig, on their phone, and the valves to close first.
+
+39
+00:02:20,750 --> 00:02:23,950
+One small pit, instead of a whole road.
+
+40
+00:02:25,050 --> 00:02:27,506
+So: the meters say water is missing.
+
+41
+00:02:27,506 --> 00:02:29,349
+The loggers say which pipe.
+
+42
+00:02:29,349 --> 00:02:30,850
+The sensors say where.
+
+43
+00:02:31,550 --> 00:02:36,558
+Today, LeakLens runs on simulated readings, over real Chennai maps.
+
+44
+00:02:36,558 --> 00:02:38,950
+Next, we test it on a real pipe.

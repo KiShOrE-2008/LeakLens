@@ -3,6 +3,7 @@ import { cityA } from './cityA.js';
 import { envMap, ss } from './util.js';
 import { Post } from './post.js';
 import { warp60 } from './warp.js';
+import './overlay.js';
 window.warp60 = warp60;
 const q = new URLSearchParams(location.search), W = +(q.get('w') || 1280), H = Math.round(W * 9 / 16), ms = +(q.get('ms') || 4);
 const canvas = document.createElement('canvas'); document.body.append(canvas); canvas.width = W; canvas.height = H;

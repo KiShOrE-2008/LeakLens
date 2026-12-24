@@ -1,7 +1,7 @@
 # Synthesised score + effects, timed to the film. Writes build/mix.wav (with narration) and build/score.wav (without).
 # python audio.py 60 -> the 60 s cut (build/mix60.wav, build/score60.wav); M() turns film time into output time.
 import numpy as np, wave, sys
-CUT=len(sys.argv)>1 and sys.argv[1]=='60'; TAG='60' if CUT else ''; SR=48000; D=60 if CUT else 40; N=SR*D; t=np.arange(N)/SR; rs=np.random.default_rng(3); ss=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((x-a)/(b-a),0,1))
+CUT=len(sys.argv)>1 and sys.argv[1]=='60'; TAG='60' if CUT else ''; SR=48000; D=64 if CUT else 40; N=SR*D; t=np.arange(N)/SR; rs=np.random.default_rng(3); ss=lambda a,b,x:(lambda u:u*u*(3-2*u))(np.clip((x-a)/(b-a),0,1))
 def filt(x,lo,hi):
     F=np.fft.rfft(x); f=np.fft.rfftfreq(len(x),1/SR); return np.fft.irfft(F*(1/(1+(f/hi)**4))*((f/lo)**4/(1+(f/lo)**4) if lo else 1),len(x))
 def noise(lo,hi): x=filt(rs.standard_normal(N),lo,hi); return x/np.abs(x).max()
@@ -63,6 +63,7 @@ def wav(p):
         i+=8+n+(n&1)
     return sr,np.frombuffer(d,'<f4').astype(float) if bits==32 else np.frombuffer(d,'<i2')/32768
 V=np.zeros(N)
-for i,at in enumerate([.9,9.2,17.6,25.6,33.6]):
+# Script v2: 7 lines, start times in film time (M() maps them into the 60 s cut).
+for i,at in enumerate([0.90,7.92,12.84,18.05,24.71,29.92,35.00]):
     sr,x=wav(f'build/v{i}.wav'); y=np.interp(np.arange(int(len(x)*SR/sr))/SR,np.arange(len(x))/sr,x); y=filt(y,75,11000); y*=.11/np.sqrt((y[np.abs(y)>.02]**2).mean()); at=M(at); j=int(at*SR); n=min(len(y),N-j); V[j:j+n]+=y[:n]; print(i,round(at,2),'->',round(at+len(y)/SR,2))
 e=filt((np.abs(V)>.01).astype(float),0,3); duck=1-.50*np.clip(e*1.4,0,1); g=.62/max(np.abs(Lw).max(),np.abs(Rw).max()); save(f'build/mix{TAG}.wav',Lw*g*duck+V+.03*verb(V),Rw*g*duck+V+.03*verb(V))

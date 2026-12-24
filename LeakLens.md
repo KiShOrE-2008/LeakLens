@@ -93,6 +93,8 @@ The first idea was to clamp vibration sensors along the whole pipe. Field resear
 
 ## 5. Coverage
 
+The design figures below use a 25 km example main. The prototype draws the main on an assumed 22.7 km route (§10.1), so it shows 17 loggers instead of about 18.
+
 | Stage | Devices | Distance covered | Precision |
 |---|---|---|---|
 | 1. Flow meters | 2 | Full 25 km as one block | Whether water is lost |
@@ -226,7 +228,7 @@ $$x = \frac{L - c\,\Delta t}{2}$$
 
 ## 10. Web prototype (software demo, built and tested)
 
-A working web dashboard at `localhost:3000` (plain JavaScript: `index.html`, `app.js`, `map-data.js`, `trunk.js`, `styles.css`). **The streets are real (OpenStreetMap, T. Nagar); the pipes, sensors and readings are simulated.**
+A working web dashboard at `localhost:3000` (plain JavaScript: `index.html`, `app.js`, `trunk.js`, `ops.js`, `demo.js`, `map-data.js`, `city-data.js`, `styles.css`). **The streets and main roads are real (OpenStreetMap); the pipes, sensors and readings are simulated.**
 
 It has three views, switched from the header. It opens on **City**, so the first thing judges see is the whole main being watched on a real map. **Street zone (T. Nagar)** shows the same three stages on real streets, and **Crew phone** shows the repair crew's side. Both views have a **stage tracker** at the top of the result panel: *Stage 1: Is water missing? → Stage 2: Which section? → Stage 3: Exactly where?* Each step is marked done, in progress or stopped, with a one-line answer.
 
@@ -300,12 +302,15 @@ Other features:
 
 Click **Guided demo** in the header. It walks through these steps with a caption for each (Next ▸ / Back or arrow keys, Esc to exit), sets up every step itself and freezes the street-zone clock.
 
-1. The app opens on **City**: "Two meters and 17 loggers watch the whole 22.7 km main, on real roads. The dots are the city's street zones."
-2. Click **Simulate burst**. Point to the boxed section, the stage tracker (Stage 1 ✓, Stage 2 ✓) and the **pressure-trace chart** (the two drops arrive Δt apart).
-3. Click **Send kit to this section** → "Dig X m from L…", within about 1 m. Point out that the kit covered only a few hundred metres, not the whole 1.5 km.
-4. Move the time slider into the **filling** window and simulate a burst: "Surge ignored." Then **Simulate slow leak** to show the meter limit.
-5. Switch to **Street zone (T. Nagar)**: "Branch B is missing water and pressure is down at N2 and N5." Click **Deploy portable kit** → "Dig 80 m from N2". Open **How it was located** for the correlation and formula.
-6. Click a plastic pipe to show the kit nodes going closer together (material matters).
+1. **City, main normal:** "Two meters and 17 loggers watch the whole 22.7 km main, on real roads. The dots are the city's street zones."
+2. **Burst:** the flagged section on the map, the stage tracker (Stage 1 ✓, Stage 2 ✓) and the **pressure-trace chart** (the two drops arrive Δt apart).
+3. **Kit:** "Dig about 650 m along the main from L9", within about 1 m. The kit covered only a few hundred metres, not the whole 1.5 km.
+4. **Filling surge:** the time moves into the filling window and a burst is "Surge ignored": no false alarm.
+5. **Street zone (T. Nagar):** "Branch B is missing water and pressure is down at N2 and N5."
+6. **Kit in the street:** "Dig 80 m along the pipe from N2", with water and money saved.
+7. **Crew phone:** the work order arrives with a Google Maps link, valves to close, a safety check and a repair photo.
+
+If there is time after the guided demo, show **Simulate slow leak** with the **14-day trend** tab (the 3-day rule), and click a plastic pipe in the street zone to show the kit nodes going closer together.
 
 ### 10.5 Known simplifications
 
@@ -318,10 +323,12 @@ Click **Guided demo** in the header. It walks through these steps with a caption
 
 ### 10.6 Features for the full version
 
-- GPS map of the whole network, coloured by section status (normal / watch / alert).
-- Live data from real loggers and Metrowater bulk meters, and real pumping schedules.
+Already in the prototype: a city map with zones coloured normal / watch / alert, per-logger pressure history, work orders and a crew phone view. Still to do:
+
+- Live data from real loggers and Metrowater bulk meters, the real main routes and real pumping schedules.
 - Load real recordings from the test rig into the correlation view.
-- Work-order list for crews.
+- Keep work orders and crew updates in the server database, so they survive a reload and reach real phones.
+- Street models for more zones than T. Nagar.
 
 ---
 
@@ -343,7 +350,7 @@ Record hole size, pressure, true distance, found distance and error for every ru
 
 ---
 
-## 12. Cost for a 25 km main *(estimates)*
+## 12. Cost for a 25 km main *(estimates; the prototype's assumed route is 22.7 km, which needs 17 loggers)*
 
 | Item | Qty | Cost |
 |---|---|---|

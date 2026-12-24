@@ -22,7 +22,7 @@
     {
       view: "main",
       run: () => { Main.setTime(FULL); Main.burst(BURST_AT_M); },
-      caption: "A burst. Water goes missing between the meters (Stage 1), and the two loggers either side see the pressure drop a few milliseconds apart (Stage 2)."
+      caption: "A burst. Water goes missing between the meters (Stage 1), and the two loggers either side see the pressure drop at slightly different times (Stage 2)."
     },
     {
       view: "main",
@@ -61,6 +61,14 @@
 
   let index = -1;
   let wasRunning = true;
+  // Control-room mode plays the steps on their own, looping.
+  let autoMs = 0;
+  let autoTimer = null;
+  function scheduleAuto() {
+    clearTimeout(autoTimer);
+    if (!autoMs || index < 0) return;
+    autoTimer = setTimeout(() => show(index < STEPS.length - 1 ? index + 1 : 0), autoMs);
+  }
 
   function show(i) {
     index = i;
@@ -72,8 +80,13 @@
     stepText.textContent = `Step ${i + 1} of ${STEPS.length}`;
     caption.textContent = step.caption;
     backBtn.disabled = i === 0;
-    nextBtn.textContent = i === STEPS.length - 1 ? "Finish" : "Next ▸";
+    nextBtn.textContent = i === STEPS.length - 1 ? (autoMs ? "Next ▸" : "Finish") : "Next ▸";
     window.scrollTo({ top: 0 });
+    bar.style.setProperty("--auto-ms", `${autoMs}ms`);
+    bar.classList.toggle("is-auto", Boolean(autoMs));
+    bar.classList.remove("is-ticking");
+    if (autoMs) requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add("is-ticking")));
+    scheduleAuto();
   }
 
   function start() {
@@ -86,17 +99,21 @@
   }
 
   function exit() {
+    clearTimeout(autoTimer);
+    autoMs = 0;
+    bar.classList.remove("is-auto", "is-ticking");
     delete document.body.dataset.demo;
     bar.hidden = true;
     startBtn.setAttribute("aria-pressed", "false");
     Zone.setRunning(wasRunning);
     index = -1;
     startBtn.focus();
+    document.dispatchEvent(new CustomEvent("leaklens:demo-exit"));
   }
 
   startBtn.addEventListener("click", () => (index < 0 ? start() : exit()));
   backBtn.addEventListener("click", () => index > 0 && show(index - 1));
-  nextBtn.addEventListener("click", () => (index < STEPS.length - 1 ? show(index + 1) : exit()));
+  nextBtn.addEventListener("click", () => (index < STEPS.length - 1 ? show(index + 1) : autoMs ? show(0) : exit()));
   exitBtn.addEventListener("click", exit);
 
   // Arrow keys step through the demo, unless a tab list or a form field has focus.
@@ -108,4 +125,15 @@
     if (e.key === "ArrowRight" && index < STEPS.length - 1) show(index + 1);
     if (e.key === "ArrowLeft" && index > 0) show(index - 1);
   });
+
+  window.LeakLensDemo = {
+    // ms > 0: advance on its own every ms milliseconds and loop.
+    start(ms = 0) {
+      autoMs = ms;
+      if (index < 0) start();
+      else show(index);
+    },
+    exit: () => index >= 0 && exit(),
+    isOn: () => index >= 0
+  };
 })();

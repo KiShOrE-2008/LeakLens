@@ -36,7 +36,9 @@
   const LOW_PRESSURE_BAR = 2.2;
   const SIGNAL_READINGS = 3;
   const SVG_W = 760;
-  const SVG_H = 460;
+  // The street map's height in SVG units. 460 normally; on the one-screen layout it changes
+  // so the map fills its box (fitMapToBox), showing a little more street above and below.
+  let SVG_H = 460;
   // Real streets and pipe routes, from map-data.js.
   const MAP = window.LEAKLENS_MAP;
   const DEFAULT_MAP_CENTER = { lat: 13.0452, lng: 80.2331, zoom: 16.5 };
@@ -125,6 +127,7 @@
     isRunning: true,
     showTrueSpot: true,
     showPipeRisk: false,
+    showAllRisk: false,
     mapCenter: { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng },
     mapZoom: DEFAULT_MAP_CENTER.zoom,
     selectedNodeId: "N2",
@@ -191,7 +194,8 @@
     zoneFoundRow: document.getElementById("zone-found-row"),
     zoneFound: document.getElementById("zone-found"),
     zoneWarn: document.getElementById("zone-warn"),
-    zoneHealthTbody: document.getElementById("zone-health-tbody"),
+    zoneHealthGrid: document.getElementById("zone-health-grid"),
+    zoneHealthIssues: document.getElementById("zone-health-issues"),
     zoneHealthSummary: document.getElementById("zone-health-summary"),
     legendSuspect: document.getElementById("legend-suspect"),
     legendKit: document.getElementById("legend-kit"),
@@ -952,6 +956,7 @@
     const captured = deviceSession && deviceSession.captured;
     const device = attack === "replay" && captured ? captured.device : "N2";
     selectTab("tab-log");
+    showRecords("log");
     addLogEntry(formatTime(state.clockMinutes), `Fake packet: ${text}`, "rejected", { device, attack });
   }
 
@@ -1480,6 +1485,7 @@
     for (const leak of state.leaks) renderLeakMarkers(leak);
     if (state.kit) renderKitMarkers(pipeById[state.kit.pipeId]);
     renderLegend();
+    document.dispatchEvent(new CustomEvent("leaklens:zone-map"));
   }
 
   // The legend lists only the symbols that are on the map right now.
@@ -1619,7 +1625,11 @@
         detail.className = "stage-detail";
         const status = document.createElement("span");
         status.className = "visually-hidden";
-        head.textContent = `Stage ${i + 1}: ${title}`;
+        // The number is in the circle; screen readers still hear "Stage N".
+        const sr = document.createElement("span");
+        sr.className = "visually-hidden";
+        sr.textContent = `Stage ${i + 1}: `;
+        head.append(sr, title);
         body.append(head, status, detail);
         li.append(mark, body);
         dom.stageTracker.appendChild(li);
@@ -1754,7 +1764,7 @@
       ...BRANCHES.map((b) => ({ id: `SUB-${b.id}`, where: `${b.name} meter` })),
       ...NODES.map((n) => ({ id: n.id, where: n.asset, special: n.id === "N7" ? "low-battery" : n.id === "N9" ? "4g" : undefined }))
     ];
-    dom.zoneHealthSummary.textContent = window.LeakLensOps.renderHealthTable(dom.zoneHealthTbody, devices, zoneHealthTick);
+    dom.zoneHealthSummary.textContent = window.LeakLensOps.renderHealthChips(dom.zoneHealthGrid, dom.zoneHealthIssues, devices, zoneHealthTick);
   }
   let zoneHealthTick = 0;
 
@@ -1771,15 +1781,14 @@
     dom.deployKitBtn.classList.toggle("hidden", !(leak && leak.confirmed && !leak.located));
     dom.zoneWoBtn.classList.toggle("hidden", !isLocated);
     dom.zoneFoundRow.classList.toggle("hidden", !isLocated);
-    document.getElementById("zone-without-row").classList.toggle("hidden", !isLocated);
     const lossLps = leak ? leak.lossLph / 3600 : state.theft ? state.theft.lossLps : 0;
-    dom.zoneSaved.textContent = window.LeakLensOps.savings(lossLps).text;
+    dom.zoneSaved.textContent = window.LeakLensOps.savings(lossLps).short;
     const lowPressure = leak ? contaminationRisk(leak) : false;
     dom.zoneWarn.classList.toggle("hidden", !lowPressure);
-    dom.zoneWarn.textContent = window.LeakLensOps.CONTAMINATION_NOTE;
+    dom.zoneWarn.textContent = window.LeakLensOps.CONTAMINATION_SHORT;
     if (isLocated) {
       const mins = Math.max(1, (leak.locatedMinutes ?? state.clockMinutes) - leak.startMinutes);
-      dom.zoneFound.textContent = `${mins} min after it started`;
+      dom.zoneFound.textContent = `${mins} min (usually weeks)`;
     }
     dom.gpsRow.classList.toggle("hidden", !isLocated);
     dom.accuracyRow.classList.toggle("hidden", !isLocated || !state.showTrueSpot);
@@ -1865,10 +1874,21 @@
     renderCorrelationChart(leak.correlation);
   }
 
+  // On the one-screen layout each chart has a fixed height (data-fit-h) so its tab fits.
+  const FIT = window.matchMedia("(min-width: 1400px) and (min-height: 760px)");
+
+  // On the one-screen layout the chart's box is sized by CSS to fill its tab; draw at that size.
+  function fitChartHeight(canvas, base) {
+    const h = canvas.parentElement ? canvas.parentElement.clientHeight : 0;
+    return h > 20 ? h : base;
+  }
+
   function prepareDynamicCanvas(canvas, aspectRatio, minHeight, maxHeight) {
     const parent = canvas.parentElement;
     const cssWidth = Math.max(240, (parent ? parent.clientWidth : canvas.clientWidth) || 440);
-    const cssHeight = Math.round(clamp(cssWidth * aspectRatio, minHeight, maxHeight));
+    const cssHeight = FIT.matches && canvas.dataset.fitH
+      ? fitChartHeight(canvas, Number(canvas.dataset.fitH))
+      : Math.round(clamp(cssWidth * aspectRatio, minHeight, maxHeight));
     const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
 
     const targetW = Math.round(cssWidth * dpr);
@@ -2076,12 +2096,15 @@
     ctx.fillText(`Flowing in: ${wb.masterInlet.toFixed(1)} L/s`, w - pad.right, h - 6);
 
     const masterTr = balanceRow("master");
+    // Water in (full bar) against water used by homes (dark part), on one shared scale.
+    const scaleMax = Math.max(wb.masterInlet, 1);
+    const bar = (inLps, usedLps) => `
+      <span class="mbar" aria-hidden="true"><i style="width:${(100 * inLps / scaleMax).toFixed(1)}%"><b style="width:${(100 * usedLps / Math.max(inLps, 0.01)).toFixed(1)}%"></b></i></span>
+      <span class="mbar-text">${inLps.toFixed(1)} → ${usedLps.toFixed(1)} L/s</span>`;
     setRowHtml(masterTr, `
-      <td>Master meter, whole zone</td>
-      <td>${wb.masterInlet.toFixed(1)} L/s</td>
-      <td>${wb.homeMeters.toFixed(1)} L/s</td>
-      <td>${wb.missing.toFixed(1)} L/s</td>
-      <td>${wb.allowance.toFixed(1)} L/s</td>
+      <td title="Master meter, whole zone">Whole zone</td>
+      <td>${bar(wb.masterInlet, wb.homeMeters)}</td>
+      <td>${wb.missing.toFixed(1)} (${wb.allowance.toFixed(1)})</td>
       <td class="${wb.missing > wb.allowance ? "tone-warn" : "tone-ok"}">${wb.missing > wb.allowance ? "Water missing" : "Normal"}</td>
     `);
 
@@ -2090,11 +2113,9 @@
       tr.className = `is-clickable ${state.highlightedBranch === row.id ? "is-highlighted" : ""}`;
       tr.title = `Show Branch ${row.id} on the map`;
       setRowHtml(tr, `
-        <td>${row.name}</td>
-        <td>${row.subMeter.toFixed(1)} L/s</td>
-        <td>${row.homeMeters.toFixed(1)} L/s</td>
-        <td>${row.missing.toFixed(1)} L/s</td>
-        <td>${row.allowance.toFixed(1)} L/s</td>
+        <td title="${row.name}">Branch ${row.id}</td>
+        <td>${bar(row.subMeter, row.homeMeters)}</td>
+        <td>${row.missing.toFixed(1)} (${row.allowance.toFixed(1)})</td>
         <td class="${row.statusClass}">${row.status}</td>
       `);
     }
@@ -2105,16 +2126,24 @@
       .sort((x, y) => y.score - x.score);
 
     dom.riskPriorityTbody.innerHTML = "";
-    for (const item of ranked) {
+    // Top 6 by default; on the one-screen layout, as many more as fit in the panel.
+    const tab = dom.riskPriorityTbody.closest('[role="tabpanel"]');
+    const panel = dom.riskPriorityTbody.closest(".details");
+    const canGrow = FIT.matches && tab && !tab.hidden && panel && panel.clientHeight > 0 &&
+      !document.getElementById("rec-pipes").hidden;
+    const more = document.getElementById("risk-more");
+    let limit = state.showAllRisk && !canGrow ? ranked.length : 6;
+    for (const [n, item] of ranked.entries()) {
+      if (n >= limit && !canGrow) break;
       const tr = document.createElement("tr");
       tr.className = "is-clickable";
       tr.title = `Show Branch ${item.pipe.branch} on the map`;
       tr.innerHTML = `
         <td>${item.pipe.street}, ${item.pipe.a}–${item.pipe.b}</td>
         <td>${item.pipe.material}</td>
-        <td>${item.pipe.ageYears} years</td>
+        <td>${item.pipe.ageYears} y</td>
         <td>${item.pipe.pastLeaks}</td>
-        <td>${item.score} of 100</td>
+        <td>${item.score}</td>
         <td class="${item.tier === "High" ? "tone-bad" : item.tier === "Medium" ? "tone-warn" : "tone-ok"}">${item.tier}</td>
       `;
       tr.addEventListener("click", () => {
@@ -2123,7 +2152,17 @@
         renderAll();
       });
       dom.riskPriorityTbody.appendChild(tr);
+      if (n >= limit) {
+        if (tab.scrollHeight > tab.clientHeight + 1 || panel.scrollHeight > panel.clientHeight + 1) {
+          tr.remove();
+          break;
+        }
+        limit = n + 1;
+      }
     }
+    // The one-screen layout already shows as many as fit, so the toggle is only for scrolling layouts.
+    more.hidden = canGrow;
+    more.textContent = state.showAllRisk ? "Show top 6." : `Show all ${ranked.length} pipes.`;
   }
 
   const nodePills = new Map();
@@ -2249,9 +2288,9 @@
       : `${blocked} fake packet${blocked > 1 ? "s" : ""} blocked.`;
 
     dom.packetLog.innerHTML = "";
-    for (const entry of state.logs) {
-      // Simulation events name the leaking pipe, so they are hidden with the true spot.
-      if (entry.kind === "sim" && !state.showTrueSpot) continue;
+    // Simulation events name the leaking pipe, so they are hidden with the true spot.
+    const visible = state.logs.filter((e) => !(e.kind === "sim" && !state.showTrueSpot));
+    const makeEntry = (entry) => {
       const li = document.createElement("li");
       li.className = `log-entry is-${entry.status}`;
 
@@ -2266,12 +2305,40 @@
       sig.className = "log-sig";
       sig.textContent = signatureText(entry);
 
+      li.title = `${entry.timeStr} ${entry.message}: ${sig.textContent}`;
       li.append(time, msg, sig);
-      dom.packetLog.appendChild(li);
+      return li;
+    };
+    // At least 5 entries; on the one-screen layout, as many more as fit in the panel.
+    // The "showing N of M" line is filled first so its height is counted.
+    const more = document.getElementById("log-more");
+    more.textContent = visible.length > 5 ? "Showing the latest events." : "";
+    let shown = 0;
+    for (const entry of visible.slice(0, 5)) {
+      dom.packetLog.appendChild(makeEntry(entry));
+      shown += 1;
     }
+    const panel = dom.packetLog.closest(".details");
+    const tab = dom.packetLog.closest('[role="tabpanel"]');
+    if (FIT.matches && panel && tab && !tab.hidden && panel.clientHeight) {
+      while (shown < visible.length) {
+        const li = makeEntry(visible[shown]);
+        dom.packetLog.appendChild(li);
+        if (tab.scrollHeight > tab.clientHeight + 1 || panel.scrollHeight > panel.clientHeight + 1) {
+          li.remove();
+          break;
+        }
+        shown += 1;
+      }
+    }
+    more.textContent = visible.length > shown ? `Showing the latest ${shown} of ${visible.length} events.` : "";
   }
 
   function renderAll() {
+    renderAllInner();
+    document.dispatchEvent(new CustomEvent("leaklens:zone"));
+  }
+  function renderAllInner() {
     renderZoneHealth();
     renderHeaderAndControls();
     renderNetworkState();
@@ -2298,6 +2365,20 @@
   function rebuildMapAndRender() {
     buildNetworkSvg();
     renderNetworkState();
+  }
+
+  // Match the map's shape to its box, then rebuild it if the shape changed.
+  function fitMapToBox() {
+    let target = 460;
+    const box = dom.mapStage.parentElement;
+    if (FIT.matches && box && box.clientWidth > 0 && box.clientHeight > 0) {
+      target = clamp(Math.round((SVG_W * box.clientHeight) / box.clientWidth), 380, 900);
+    }
+    if (target === SVG_H) return;
+    SVG_H = target;
+    dom.networkSvg.setAttribute("viewBox", `0 0 ${SVG_W} ${SVG_H}`);
+    dom.mapStage.style.setProperty("--map-ratio", `${SVG_W} / ${SVG_H}`);
+    moveMapTo(state.mapCenter);
   }
 
   // Scale bar, bottom left. One SVG unit is one map pixel at the current zoom.
@@ -2349,6 +2430,23 @@
     const next = all[(all.indexOf(document.activeElement) + step + all.length) % all.length];
     selectTab(next.id);
     next.focus();
+  });
+
+  // Records tab: the event log or the pipes list, one at a time.
+  const recButtons = { log: document.getElementById("rec-log-btn"), pipes: document.getElementById("rec-pipes-btn") };
+  function showRecords(which) {
+    for (const [k, b] of Object.entries(recButtons)) b.setAttribute("aria-pressed", String(k === which));
+    document.getElementById("rec-log").hidden = which !== "log";
+    document.getElementById("rec-pipes").hidden = which !== "pipes";
+    renderLogs();
+    renderRiskPriorityPanel();
+  }
+  recButtons.log.addEventListener("click", () => showRecords("log"));
+  recButtons.pipes.addEventListener("click", () => showRecords("pipes"));
+
+  document.getElementById("risk-more").addEventListener("click", () => {
+    state.showAllRisk = !state.showAllRisk;
+    renderRiskPriorityPanel();
   });
 
   dom.toggleRisk.addEventListener("change", () => {
@@ -2418,7 +2516,7 @@
   let dragStart = null;
   dom.mapStage.addEventListener("pointerdown", (e) => {
     if (e.target.classList && e.target.classList.contains("pipe-hit")) return;
-    if (e.target.closest && e.target.closest(".node-group, .map-meter, .zoom")) return;
+    if (e.target.closest && e.target.closest(".node-group, .map-meter, .zoom, .map-tools, .map-foot")) return;
     dragStart = {
       x: e.clientX,
       y: e.clientY,
@@ -2488,6 +2586,9 @@
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = null;
+      fitMapToBox();
+      renderLogs();
+      renderRiskPriorityPanel();
       renderAlertPanel();
       renderWaterBalancePanel();
       renderScoreChart();
@@ -2510,6 +2611,7 @@
   buildNetworkSvg();
   seedInitialDemoScenario();
   renderAll();
+  fitMapToBox();
   requestAnimationFrame(animateWaves);
 
   // Used by the guided demo (demo.js).
@@ -2545,6 +2647,79 @@
       return { status, lostLps };
     },
     createOrder: () => createZoneOrder(selectedLeak()),
+    // For the extra features (features/*.js): read-only facts about the zone right now.
+    context() {
+      return {
+        clock: formatTime(state.clockMinutes),
+        isDaytime: state.isDaytime,
+        theftBranch: state.theft ? state.theft.branchId : null,
+        pipes: PIPES.map((p) => ({ id: p.id, a: p.a, b: p.b, street: p.street, branch: p.branch, lengthM: p.lengthM })),
+        leaks: state.leaks.map((l) => ({
+          id: l.id,
+          pipeId: l.pipeId,
+          branch: pipeById[l.pipeId].branch,
+          confirmed: l.confirmed,
+          located: l.located,
+          lossLph: l.lossLph,
+          lowPressure: contaminationRisk(l)
+        }))
+      };
+    },
+    // Screen position on the zone map a share of the way along a pipe.
+    pointOn(pipeId, frac) {
+      const pipe = pipeById[pipeId];
+      if (!pipe) return null;
+      const p = pointOnPipe(pipe, frac);
+      return { x: p.x, y: p.y, lat: p.lat, lng: p.lng };
+    },
+    log(message, kind = "info") {
+      addLogEntry(formatTime(state.clockMinutes), message, kind);
+      renderLogs();
+    },
+    // Everything about the selected leak once the kit has located it, else null.
+    incident() {
+      const leak = selectedLeak();
+      if (!leak || !leak.located) return null;
+      const pipe = pipeById[leak.pipeId];
+      const spot = pointOnPipe(pipe, leak.estDistFromA / pipe.lengthM);
+      const signals = evaluateSignals(pipe.branch, leak);
+      const speed = assumedSpeed(pipe);
+      const anchorPos = leak.estDistFromA - leak.distFromAnchorEst;
+      return {
+        id: leak.id,
+        title: `${SEVERITY_PROFILES[leak.severityKey].label} leak, ${pipe.street}`,
+        severity: SEVERITY_PROFILES[leak.severityKey].label,
+        priority: PRIORITY[leak.severityKey],
+        street: pipe.street,
+        pipeId: pipe.id,
+        pipeText: `${pipe.material}, ${pipe.ageYears} years old, ${pipe.pastLeaks} past leak${pipe.pastLeaks === 1 ? "" : "s"}`,
+        branch: BRANCHES.find((b) => b.id === pipe.branch).name,
+        digText: `Dig ${Math.round(leak.estDistFromA)} m along the pipe from ${pipe.a}`,
+        lat: spot.lat,
+        lng: spot.lng,
+        accuracyM: leak.accuracyM,
+        offByM: state.showTrueSpot ? Math.round(Math.abs(leak.estDistFromA - leak.trueDistFromA)) : null,
+        lossLph: leak.lossLph,
+        startedAt: formatTime(leak.startMinutes),
+        detectedAt: leak.detectedTime,
+        foundMinutes: Math.max(1, (leak.locatedMinutes ?? state.clockMinutes) - leak.startMinutes),
+        lowPressure: contaminationRisk(leak),
+        anchorNodeId: leak.anchorNodeId,
+        partnerNodeId: leak.partnerNodeId,
+        spanM: leak.spanM,
+        deltaMs: leak.deltaMs,
+        distFromAnchorM: leak.distFromAnchorEst,
+        speed,
+        material: pipe.material,
+        rangeM: MATERIAL[pipe.material].rangeM,
+        corrPeak: leak.correlation.peak,
+        anchorPosM: anchorPos,
+        formula: dom.corrFormula.textContent,
+        signals: signals.list.map((x) => ({ stage: x.stage, label: x.label, detail: x.detail, active: x.active, weight: x.weight })),
+        confidence: signals.list.reduce((a, x) => a + (x.active ? x.weight : 0), 0),
+        missingLps: signals.branch.missing
+      };
+    },
     setRunning(on) {
       state.isRunning = on;
       renderHeaderAndControls();

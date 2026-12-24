@@ -111,14 +111,19 @@ lib/telemetry.js       Device keys and packet checks
 api/                   The same checks as Vercel functions
 public/index.html      Dashboard page
 public/app.js          Street zone: simulation, detection and drawing
-public/trunk.js        City main view and the view switch
+public/trunk.js        City view (main, zones, charts) and the view switch
 public/demo.js         Guided demo
 public/ops.js          Savings, device health, work orders and the crew phone view
 public/city-data.js    Saved main roads, lakes and suburb names of western Chennai
 public/map-data.js     Saved street map and pipe routes
 public/styles.css      Styles
 LeakLens.md            Full project write-up
+LeakLens-Abstract.md   Two-page abstract (editable source)
 LeakLens-Abstract.pdf  Two-page abstract
+LeakLens-Research.md   Chennai research and design notes (editable source)
+LeakLens Project and Chennai Research.pdf   The same, as a PDF
+Leaklens.pptx          Pitch deck (7 slides)
+docs/                  Screenshots used in the README, abstract and deck
 ```
 
 It is written in plain JavaScript with no libraries.
