@@ -11,9 +11,11 @@
   <header class="top">
     <h1>LeakLens</h1>
     <div class="switch view-switch" role="group" aria-label="View">
-      <button type="button" id="view-main-btn" aria-pressed="true">City main (25 km)</button>
+      <button type="button" id="view-main-btn" aria-pressed="true">City</button>
       <button type="button" id="view-zone-btn" aria-pressed="false">Street zone (T. Nagar)</button>
+      <button type="button" id="view-crew-btn" aria-pressed="false">Crew phone <span class="badge" id="crew-badge" hidden></span></button>
     </div>
+    <button type="button" class="btn btn-primary" id="demo-btn" aria-pressed="false">Guided demo</button>
     <p class="status only-zone" id="header-alert-text" role="status"></p>
     <div class="clock only-zone">
       <span id="sim-clock">02:39</span>
@@ -27,8 +29,8 @@
 
   <main>
     <div class="main-grid only-main" id="view-main">
-      <section aria-label="25 km main">
-        <p class="lead">Stages 1 and 2 watch the whole 25 km main from Chembarambakkam: a flow meter at each end and a pressure logger every 1.5 km. When they flag a section, the portable kit (Stage 3) goes only there.</p>
+      <section aria-label="Trunk main and street zones">
+        <p class="lead" id="main-lead"></p>
 
         <div class="supply">
           <div class="supply-head">
@@ -38,7 +40,7 @@
           </div>
           <input type="range" id="supply-time-input" min="0" max="1425" step="15" value="390" aria-describedby="supply-note" />
           <div class="supply-strip" id="supply-strip" aria-hidden="true"></div>
-          <p class="note" id="supply-note">Example pumping schedule. Loggers listen only while the main is full and pressure has been steady for 30 minutes, so filling and emptying surges are not mistaken for bursts.</p>
+          <p class="note" id="supply-note">Example pumping schedule. Loggers listen only once the main has been full and steady for 30 minutes.</p>
         </div>
 
         <div class="tools">
@@ -46,20 +48,76 @@
           <button type="button" class="btn" id="trunk-seep-btn">Simulate slow leak</button>
           <button type="button" class="btn" id="trunk-clear-btn">Clear</button>
         </div>
-        <svg id="trunk-svg" viewBox="0 0 760 150" role="img" aria-label="25 km main with 18 pressure loggers and two flow meters"></svg>
+        <div class="city-stage">
+          <svg id="trunk-svg" viewBox="0 0 760 406" role="img" aria-label="Map of western Chennai with the trunk main, its pressure loggers and flow meters, and the city's street zones"></svg>
+          <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
+        </div>
+        <ul class="legend">
+          <li><i class="key key-node"></i>Pressure logger (click for history)</li>
+          <li><i class="key key-meter"></i>Flow meter</li>
+          <li><i class="key key-zone-normal"></i>Zone normal</li>
+          <li><i class="key key-zone-watch"></i>Watch</li>
+          <li><i class="key key-zone-alert"></i>Alert</li>
+        </ul>
+        <p class="note">Main roads and lakes are real (OpenStreetMap). The route of the main is assumed along main roads; the real CMWSSB route is not public. Click T. Nagar to open its street view.</p>
 
-        <div id="trunk-section-wrap" hidden>
-          <h3 id="trunk-section-heading"></h3>
-          <svg id="trunk-section-svg" viewBox="0 0 760 120" role="img" aria-label="The flagged section, zoomed in"></svg>
+        <div class="tabs" id="main-tabs" role="tablist">
+          <button type="button" role="tab" data-tab="burst" id="mtab-burst" aria-controls="mpanel-burst" aria-selected="true">Burst detail</button>
+          <button type="button" role="tab" data-tab="history" id="mtab-history" aria-controls="mpanel-history" aria-selected="false" tabindex="-1">Logger history</button>
+          <button type="button" role="tab" data-tab="trend" id="mtab-trend" aria-controls="mpanel-trend" aria-selected="false" tabindex="-1">14-day trend</button>
+          <button type="button" role="tab" data-tab="zones" id="mtab-zones" aria-controls="mpanel-zones" aria-selected="false" tabindex="-1">Zones</button>
+          <button type="button" role="tab" data-tab="health" id="mtab-health" aria-controls="mpanel-health" aria-selected="false" tabindex="-1">Network health</button>
         </div>
 
-        <div id="trunk-trace-wrap" hidden>
-          <h3>Stage 2: pressure at the two loggers</h3>
-          <div class="chart"><canvas id="trunk-trace-canvas" aria-label="Pressure at the two loggers either side of the burst"></canvas></div>
-          <p class="note" id="trunk-trace-note"></p>
+        <div role="tabpanel" id="mpanel-burst" aria-labelledby="mtab-burst">
+          <p class="answer-hint" id="main-burst-empty">Simulate a burst to see the flagged section and the pressure trace.</p>
+          <div id="trunk-section-wrap" hidden>
+            <h3 id="trunk-section-heading"></h3>
+            <svg id="trunk-section-svg" viewBox="0 0 760 120" role="img" aria-label="The flagged section, zoomed in"></svg>
+          </div>
+          <div id="trunk-trace-wrap" hidden>
+            <h3>Stage 2: pressure at the two loggers</h3>
+            <div class="chart"><canvas id="trunk-trace-canvas" aria-label="Pressure at the two loggers either side of the burst"></canvas></div>
+            <p class="note" id="trunk-trace-note"></p>
+          </div>
         </div>
 
-        <p class="note">Schematic, not to scale. Simulated readings. Pressure-wave speed assumed to be 1,000 m/s; leak-sound speed in the main assumed to be 1,200 m/s. Both are measured on site in a real system.</p>
+        <div role="tabpanel" id="mpanel-history" aria-labelledby="mtab-history" hidden>
+          <div class="history-head">
+            <h3 id="logger-history-heading"></h3>
+            <label>Logger <select id="logger-select"></select></label>
+          </div>
+          <div class="chart"><canvas id="logger-history-canvas" aria-label="Pressure at the selected logger over the last 24 hours"></canvas></div>
+          <p class="note">Shaded: supply on. Each morning and evening the main fills with surges that look like bursts; the loggers ignore the first 30 minutes. A burst shows as a sudden drop while the main is full.</p>
+        </div>
+
+        <div role="tabpanel" id="mpanel-trend" aria-labelledby="mtab-trend" hidden>
+          <h3>Gap between meters M1 and M2, last 14 days</h3>
+          <div class="chart"><canvas id="gap-trend-canvas" aria-label="Daily gap between the two meters over 14 days"></canvas></div>
+          <p class="note" id="gap-trend-note"></p>
+        </div>
+
+        <div role="tabpanel" id="mpanel-zones" aria-labelledby="mtab-zones" hidden>
+          <h3>Street zones, ranked by water lost</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Zone</th><th>Water lost (kL/day)</th><th>Non-revenue water</th><th>Status</th><th></th></tr></thead>
+              <tbody id="zones-tbody"></tbody>
+            </table>
+          </div>
+          <p class="note">T. Nagar is live in this prototype. The other zones show sample numbers to illustrate the city view; they have no street model.</p>
+        </div>
+
+        <div role="tabpanel" id="mpanel-health" aria-labelledby="mtab-health" hidden>
+          <p class="lead" id="main-health-summary"></p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Device</th><th>Where</th><th>Battery</th><th>Last report</th><th>Link</th><th>Status</th></tr></thead>
+              <tbody id="main-health-tbody"></tbody>
+            </table>
+          </div>
+          <p class="note">Simulated values. A logger that loses LoRa switches to its 4G backup; one that stops reporting is shown as offline and its neighbours still cover the section.</p>
+        </div>
       </section>
 
       <section class="answer" aria-label="Result on the main">
@@ -68,16 +126,39 @@
         <h2 id="trunk-headline"></h2>
         <p class="answer-hint" id="trunk-hint"></p>
         <button type="button" class="btn btn-primary hidden" id="trunk-kit-btn">Send kit to this section</button>
+        <button type="button" class="btn btn-primary hidden" id="trunk-wo-btn">Create work order</button>
         <dl class="facts">
-          <div><dt>Meter M1 (in)</dt><dd id="trunk-m1"></dd></div>
-          <div><dt>Meter M2 (out)</dt><dd id="trunk-m2"></dd></div>
-          <div><dt>Gap</dt><dd id="trunk-gap"></dd></div>
-          <div><dt>Meter error allowed</dt><dd id="trunk-allowed"></dd></div>
+          <div><dt>Missing (M1 − M2)</dt><dd id="trunk-gap"></dd></div>
+          <div id="trunk-saved-row" class="hidden"><dt>Saved by fixing</dt><dd id="trunk-saved"></dd></div>
+          <div id="trunk-found-row" class="hidden"><dt>Found in</dt><dd id="trunk-found"></dd></div>
+          <div id="trunk-without-row"><dt>Without LeakLens</dt><dd>Found when water surfaces or a road caves in</dd></div>
           <div id="trunk-real-row" class="hidden"><dt>Distance from real spot</dt><dd id="trunk-real"></dd></div>
         </dl>
-        <p class="formula" id="trunk-result"></p>
-        <p class="note"><a href="#zone">See all three stages on real streets in the T. Nagar zone</a></p>
+        <p class="warn-note hidden" id="trunk-warn"></p>
+        <details class="how">
+          <summary>How we know</summary>
+          <dl class="facts">
+            <div><dt>Meter M1 (in)</dt><dd id="trunk-m1"></dd></div>
+            <div><dt>Meter M2 (out)</dt><dd id="trunk-m2"></dd></div>
+            <div><dt>Meter error allowed</dt><dd id="trunk-allowed"></dd></div>
+          </dl>
+          <p class="formula-small" id="trunk-result"></p>
+          <p class="note">Pressure-wave speed assumed 1,000 m/s; leak-sound speed in the main 1,200 m/s. Both are measured on site in a real system. Savings use ₹15–50 per kL of treated water (estimate).</p>
+        </details>
       </section>
+    </div>
+
+    <div class="only-crew crew-view" id="view-crew">
+      <div class="phone">
+        <div class="phone-top">LeakLens Crew</div>
+        <h2>Open jobs</h2>
+        <div id="crew-list"></div>
+        <div id="crew-done-wrap" hidden>
+          <h2>Completed</h2>
+          <div id="crew-done"></div>
+        </div>
+        <p class="note">Phone view for repair crews. Photos stay in this browser tab; nothing is uploaded.</p>
+      </div>
     </div>
 
     <div class="only-zone" id="view-zone">
@@ -110,6 +191,7 @@
             <g id="waves-layer"></g>
             <g id="markers-layer"></g>
             <g id="nodes-layer"></g>
+            <g id="scale-layer"></g>
           </svg>
           <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
           <div class="zoom">
@@ -122,10 +204,10 @@
         <p class="map-help" id="map-hover-readout">Click any pipe to add a leak.</p>
         <ul class="legend">
           <li><i class="key key-node"></i>Pressure logger</li>
-          <li><i class="key key-raised"></i>Pressure low</li>
-          <li><i class="key key-leak"></i>Ends of suspect section</li>
-          <li><i class="key key-kit"></i>Kit node (listens)</li>
-          <li><i class="key key-real"></i>Real leak spot</li>
+          <li id="legend-low"><i class="key key-raised"></i>Pressure low</li>
+          <li id="legend-suspect"><i class="key key-leak"></i>Ends of suspect section</li>
+          <li id="legend-kit"><i class="key key-kit"></i>Kit node (listens)</li>
+          <li id="legend-real"><i class="key key-real"></i>Real leak spot</li>
           <li><i class="key key-meter"></i>Flow meter</li>
         </ul>
       </section>
@@ -139,21 +221,29 @@
           <h2 id="metric-location"></h2>
           <p class="answer-hint" id="alert-hint"></p>
           <button type="button" class="btn btn-primary hidden" id="deploy-kit-btn">Deploy portable kit</button>
+          <button type="button" class="btn btn-primary hidden" id="zone-wo-btn">Create work order</button>
 
           <dl class="facts">
             <div><dt>Water lost</dt><dd id="metric-loss"></dd></div>
-            <div><dt>Found at</dt><dd id="metric-detected"></dd></div>
-            <div id="gps-row"><dt>Position</dt><dd id="metric-gps"></dd></div>
+            <div id="zone-saved-row"><dt>Saved by fixing</dt><dd id="zone-saved"></dd></div>
+            <div id="zone-found-row" class="hidden"><dt>Found in</dt><dd id="zone-found"></dd></div>
+            <div id="zone-without-row" class="hidden"><dt>Without LeakLens</dt><dd>Usually weeks, when water surfaces</dd></div>
+            <div id="gps-row"><dt>Dig spot</dt><dd><span id="metric-gps"></span> <a id="maps-link" href="#" target="_blank" rel="noopener">Open in Google Maps</a></dd></div>
             <div id="accuracy-row"><dt>Distance from real spot</dt><dd id="metric-accuracy"></dd></div>
           </dl>
 
-          <h3>Confidence <span id="confidence-pct"></span></h3>
-          <ul class="signals" id="signal-list"></ul>
+          <p class="warn-note hidden" id="zone-warn"></p>
 
           <div class="theft-note hidden" id="theft-note">
             <strong id="theft-note-title"></strong>
             <span id="theft-note-detail"></span>
           </div>
+
+          <details class="how">
+            <summary>How we know: confidence <span id="confidence-pct"></span></summary>
+            <ul class="signals" id="signal-list"></ul>
+            <p class="note">Found at <span id="metric-detected"></span>. The formula and correlation chart are in the "How it was located" tab.</p>
+          </details>
 
           <div class="actions">
             <button type="button" class="btn btn-primary" id="mark-repaired-btn">Mark repaired</button>
@@ -171,10 +261,9 @@
     <section class="details" aria-label="Details">
       <div class="tabs" id="tabs" role="tablist">
         <button type="button" role="tab" id="tab-water" aria-controls="panel-water" aria-selected="true">Water meters</button>
-        <button type="button" role="tab" id="tab-sound" aria-controls="panel-sound" aria-selected="false" tabindex="-1">How it was located</button>
         <button type="button" role="tab" id="tab-sensors" aria-controls="panel-sensors" aria-selected="false" tabindex="-1">Pressure loggers</button>
-        <button type="button" role="tab" id="tab-pipes" aria-controls="panel-pipes" aria-selected="false" tabindex="-1">Pipes to replace</button>
-        <button type="button" role="tab" id="tab-log" aria-controls="panel-log" aria-selected="false" tabindex="-1">Security log</button>
+        <button type="button" role="tab" id="tab-sound" aria-controls="panel-sound" aria-selected="false" tabindex="-1">How it was located</button>
+        <button type="button" role="tab" id="tab-log" aria-controls="panel-log" aria-selected="false" tabindex="-1">Records</button>
       </div>
 
       <div role="tabpanel" id="panel-water" aria-labelledby="tab-water">
@@ -210,9 +299,21 @@
         <p class="lead"><strong id="score-heading"></strong> <span id="node-street-meta"></span>. <span id="score-current-readout"></span> <span id="node-pressure-meta"></span>.</p>
         <div class="chart"><canvas id="score-canvas" aria-label="Pressure over time"></canvas></div>
         <p class="note">Stage 2. Loggers measure pressure only; they do not listen for leaks. A logger is marked low when it reads more than 0.1 bar under its normal level. The pipe whose two end loggers dropped most is the suspect section.</p>
+        <h3 class="records-gap">Device health</h3>
+        <p class="lead" id="zone-health-summary"></p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Device</th><th>Where</th><th>Battery</th><th>Last report</th><th>Link</th><th>Status</th></tr></thead>
+            <tbody id="zone-health-tbody"></tbody>
+          </table>
+        </div>
       </div>
 
-      <div role="tabpanel" id="panel-pipes" aria-labelledby="tab-pipes" hidden>
+      <div role="tabpanel" id="panel-log" aria-labelledby="tab-log" hidden>
+        <h3>Signed event log</h3>
+        <p class="lead"><span id="spoof-counter"></span> Each logger and meter signs its alerts with its own key. Kit results are crew notes and are not signed yet.</p>
+        <ul class="packet-log" id="packet-log"></ul>
+        <h3 class="records-gap">Pipes to replace</h3>
         <label class="check"><input type="checkbox" id="toggle-risk" /> Colour the map by risk</label>
         <div class="table-wrap">
           <table>
@@ -225,19 +326,36 @@
         <p class="note">Risk score = pipe age + material (cast iron corrodes fastest) + 16 for each past leak. Ages and leak history are sample data.</p>
       </div>
 
-      <div role="tabpanel" id="panel-log" aria-labelledby="tab-log" hidden>
-        <p class="lead"><span id="spoof-counter"></span> Each logger and meter signs its alerts with its own key. Kit results are crew notes and are not signed yet.</p>
-        <ul class="packet-log" id="packet-log"></ul>
-      </div>
-
     </section>
     </div>
   </main>
 
+  <dialog class="wo-dialog" id="wo-dialog" aria-label="Work order">
+    <div class="wo-content"></div>
+    <div class="actions wo-actions">
+      <button type="button" class="btn btn-primary" id="wo-crew">Open on crew phone</button>
+      <button type="button" class="btn" id="wo-print">Print</button>
+      <button type="button" class="btn" id="wo-close">Close</button>
+    </div>
+  </dialog>
+
+  <div class="demo-bar" id="demo-bar" role="region" aria-label="Guided demo" hidden>
+    <span class="demo-step" id="demo-step"></span>
+    <p class="demo-caption" id="demo-caption" aria-live="polite"></p>
+    <div class="demo-buttons">
+      <button type="button" class="btn" id="demo-back">◂ Back</button>
+      <button type="button" class="btn btn-primary" id="demo-next">Next ▸</button>
+      <button type="button" class="btn" id="demo-exit">Exit</button>
+    </div>
+  </div>
+
   <footer>Prototype for FutureX 2026, Chennai Institute of Technology. The streets are real. The pipes, sensors and readings are simulated, and the water source is not drawn to scale. The zone is treated as 24x7 supply (like the T. Nagar pilot), so the kit can listen at night; in alternate-day areas the loggers and the kit work only while the pipe is full.</footer>
 
   <script src="map-data.js" defer></script>
+  <script src="city-data.js" defer></script>
+  <script src="ops.js" defer></script>
   <script src="app.js" defer></script>
   <script src="trunk.js" defer></script>
+  <script src="demo.js" defer></script>
 </body>
 </html>

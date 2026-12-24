@@ -1,30 +1,42 @@
-// LeakLens: the City main view (all three stages on a 25 km main) and the view switch.
-// Schematic main, simulated readings.
+// LeakLens: the City view (all three stages on the trunk main from Chembarambakkam, drawn on
+// real main roads, plus the city's street zones) and the view switch. Simulated readings.
 (() => {
   "use strict";
 
   // ---------------------------------------------------------------- View switch
   const viewButtons = {
     main: document.getElementById("view-main-btn"),
-    zone: document.getElementById("view-zone-btn")
+    zone: document.getElementById("view-zone-btn"),
+    crew: document.getElementById("view-crew-btn")
   };
+  const viewFromHash = () => ({ "#zone": "zone", "#crew": "crew" })[location.hash] || "main";
 
   function setView(view) {
     document.body.dataset.view = view;
     for (const [name, btn] of Object.entries(viewButtons)) btn.setAttribute("aria-pressed", String(name === view));
-    const hash = view === "zone" ? "#zone" : "#main";
+    const hash = `#${view}`;
     if (location.hash !== hash) history.replaceState(null, "", hash);
     // Charts measure their box when drawn, and a hidden view has no size.
     window.dispatchEvent(new Event("resize"));
   }
 
-  viewButtons.main.addEventListener("click", () => setView("main"));
-  viewButtons.zone.addEventListener("click", () => setView("zone"));
-  window.addEventListener("hashchange", () => setView(location.hash === "#zone" ? "zone" : "main"));
-  setView(location.hash === "#zone" ? "zone" : "main");
+  for (const [name, btn] of Object.entries(viewButtons)) btn.addEventListener("click", () => setView(name));
+  window.addEventListener("hashchange", () => setView(viewFromHash()));
+  setView(viewFromHash());
 
   // ---------------------------------------------------------------- Model
-  const LENGTH_M = 25000;
+  // The main follows an assumed route along real main roads (city-data.js).
+  const CITY = window.LEAKLENS_CITY;
+  const ROUTE = CITY.route.map(([lat, lng]) => ({ lat, lng }));
+  function haversine(a, b) {
+    const R = 6371000;
+    const t = Math.PI / 180;
+    const x = Math.sin(((b.lat - a.lat) * t) / 2) ** 2 +
+      Math.cos(a.lat * t) * Math.cos(b.lat * t) * Math.sin(((b.lng - a.lng) * t) / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(x));
+  }
+  ROUTE.forEach((p, i) => { p.m = i === 0 ? 0 : ROUTE[i - 1].m + haversine(ROUTE[i - 1], p); });
+  const LENGTH_M = Math.round(ROUTE[ROUTE.length - 1].m);
   const SPACING_M = 1500;
   const WAVE_MPS = 1000; // assumed pressure-wave speed in a large water main
   const WAVE_SPREAD = 0.05; // the real speed can be up to 5% off
@@ -46,6 +58,59 @@
   for (let m = 0; m < LENGTH_M; m += SPACING_M) loggers.push(m);
   loggers.push(LENGTH_M);
   const SECTIONS = loggers.length - 1;
+  const loggerName = (i) => `L${i + 1}`;
+
+  // Web Mercator into the city map's box, matching city-data.js.
+  const mercX = (lng) => (lng + 180) / 360;
+  const mercY = (lat) => {
+    const s = Math.sin((lat * Math.PI) / 180);
+    return 0.5 - Math.log((1 + s) / (1 - s)) / (4 * Math.PI);
+  };
+  const cityScale = CITY.width / (mercX(CITY.bounds.east) - mercX(CITY.bounds.west));
+  const cityXY = (lat, lng) => ({
+    x: (mercX(lng) - mercX(CITY.bounds.west)) * cityScale,
+    y: (mercY(lat) - mercY(CITY.bounds.north)) * cityScale
+  });
+  ROUTE.forEach((p) => Object.assign(p, cityXY(p.lat, p.lng)));
+
+  // The point `m` metres along the main.
+  function pointAt(m) {
+    const target = Math.max(0, Math.min(LENGTH_M, m));
+    let i = 1;
+    while (i < ROUTE.length - 1 && ROUTE[i].m < target) i += 1;
+    const a = ROUTE[i - 1];
+    const b = ROUTE[i];
+    const t = (target - a.m) / Math.max(1e-6, b.m - a.m);
+    const lat = a.lat + (b.lat - a.lat) * t;
+    const lng = a.lng + (b.lng - a.lng) * t;
+    return { lat, lng, ...cityXY(lat, lng) };
+  }
+
+  // Street zones (DMAs) shown on the city map. T. Nagar is the live zone in this prototype;
+  // the others carry sample numbers only.
+  const labelAt = Object.fromEntries(CITY.labels.map((l) => [l.name, l]));
+  const ZONES = [
+    { name: "T. Nagar", live: true },
+    { name: "Mylapore", lostKld: 410, nrw: 34 },
+    { name: "Anna Nagar", lostKld: 260, nrw: 26 },
+    { name: "Velachery", lostKld: 220, nrw: 27 },
+    { name: "Koyambedu", lostKld: 120, nrw: 19 },
+    { name: "Valasaravakkam", lostKld: 90, nrw: 18 },
+    { name: "Adyar", lostKld: 70, nrw: 17 },
+    { name: "Porur", lostKld: 60, nrw: 15 }
+  ].map((z) => ({ ...z, ...labelAt[z.name] }));
+  const zoneStatus = (nrw) => (nrw >= 30 ? "alert" : nrw >= 22 ? "watch" : "normal");
+
+  // Devices on the main, for the Network health tab.
+  const MAIN_DEVICES = [
+    { id: "M1", where: "Bulk meter, Chembarambakkam end" },
+    ...loggers.map((m, i) => ({
+      id: loggerName(i),
+      where: `Air valve, km ${(m / 1000).toFixed(1)}`,
+      special: i === 11 ? "low-battery" : i === 6 ? "4g" : undefined
+    })),
+    { id: "M2", where: "Bulk meter, T. Nagar inlet" }
+  ];
 
   const dom = {
     svg: document.getElementById("trunk-svg"),
@@ -73,7 +138,24 @@
     timeInput: document.getElementById("supply-time-input"),
     timeOut: document.getElementById("supply-time"),
     supplyState: document.getElementById("supply-state"),
-    supplyStrip: document.getElementById("supply-strip")
+    supplyStrip: document.getElementById("supply-strip"),
+    lead: document.getElementById("main-lead"),
+    savedRow: document.getElementById("trunk-saved-row"),
+    saved: document.getElementById("trunk-saved"),
+    foundRow: document.getElementById("trunk-found-row"),
+    found: document.getElementById("trunk-found"),
+    warn: document.getElementById("trunk-warn"),
+    woBtn: document.getElementById("trunk-wo-btn"),
+    tabs: document.getElementById("main-tabs"),
+    burstEmpty: document.getElementById("main-burst-empty"),
+    historyCanvas: document.getElementById("logger-history-canvas"),
+    historyHeading: document.getElementById("logger-history-heading"),
+    loggerSelect: document.getElementById("logger-select"),
+    gapCanvas: document.getElementById("gap-trend-canvas"),
+    gapNote: document.getElementById("gap-trend-note"),
+    zonesTbody: document.getElementById("zones-tbody"),
+    healthTbody: document.getElementById("main-health-tbody"),
+    healthSummary: document.getElementById("main-health-summary")
   };
 
   const COLOR = { ink: "#14252e", muted: "#55676f", line: "#e3e9eb", water: "#0b6fa4", leak: "#c4301c", warn: "#9a5b00" };
@@ -95,6 +177,8 @@
   dom.timeInput.value = "390";
   let minutes = 390;
   let event = null; // { kind: "burst" | "seep" | "ignored", ... }
+  let eventCount = 0;
+  let selectedLogger = 0;
 
   // ---------------------------------------------------------------- Supply
   // "empty": no supply. "filling": supply on, but not yet steady. "full": loggers listen.
@@ -149,9 +233,10 @@
   }
 
   // ---------------------------------------------------------------- Events
-  function simulateBurst() {
+  // atM fixes where the burst is (for the guided demo); otherwise it is random.
+  function simulateBurst(atMFixed) {
     const st = supplyState(minutes);
-    const atM = 300 + Math.random() * (LENGTH_M - 600);
+    const atM = typeof atMFixed === "number" ? atMFixed : 300 + Math.random() * (LENGTH_M - 600);
     if (st.kind === "filling") {
       // While the main fills, pressure swings look just like bursts, so they are not judged.
       event = { kind: "ignored", steadyAt: st.steadyAt };
@@ -171,20 +256,27 @@
     const errM = Math.ceil(
       2 * Math.hypot((WAVE_MPS * ONSET_ERROR_SEC) / Math.SQRT2, Math.abs(L / 2 - fromA) * (WAVE_SPREAD / Math.sqrt(3)))
     );
+    eventCount += 1;
+    selectedLogger = a;
     event = {
-      kind: "burst", atM, lossLps, a, b, L, dt, fromA, errM,
+      kind: "burst", id: eventCount, minute: minutes, atM, lossLps, a, b, L, dt, fromA, errM,
       arrivalA: arrival[a], arrivalB: arrival[b],
       estM: loggers[a] + fromA, kit: null
     };
+    selectMainTab("burst");
     render();
   }
 
   function simulateSlowLeak() {
-    event = { kind: "seep", lossLps: 5 + Math.random() * 25 };
+    eventCount += 1;
+    // A slow leak grows over several days before the meters can tell it from normal.
+    event = { kind: "seep", id: eventCount, lossLps: 5 + Math.random() * 25, startedDaysAgo: 5 + Math.floor(Math.random() * 3) };
+    selectMainTab("trend");
     render();
   }
 
   function clearEvent() {
+    if (event && event.id) window.LeakLensOps.closeByKey(`main-${event.id}`);
     event = null;
     render();
   }
@@ -228,50 +320,94 @@
     return e;
   }
 
+  // The city map: real main roads and lakes, the assumed route of the main, its meters and
+  // loggers, the street zones, and any flagged section.
   function drawMain() {
     const svg = dom.svg;
-    const X0 = 40;
-    const X1 = 720;
-    const Y = 78;
-    const xAt = (m) => X0 + (m / LENGTH_M) * (X1 - X0);
     const st = supplyState(minutes);
     const burst = event && event.kind === "burst" ? event : null;
+    const listening = st.kind === "full";
     svg.innerHTML = "";
     svg.classList.toggle("is-empty", st.kind === "empty");
-    if (burst) {
-      svgEl(svg, "rect", { class: "trunk-section", x: xAt(loggers[burst.a]), y: Y - 16, width: xAt(loggers[burst.b]) - xAt(loggers[burst.a]), height: 32, rx: 4 });
+
+    for (const w of CITY.water) svgEl(svg, "path", { class: "city-water", d: w.d });
+    for (const cls of ["primary", "trunk", "motorway"]) svgEl(svg, "path", { class: `city-road city-${cls}`, d: CITY.roads[cls] });
+    const zoneNames = new Set(ZONES.map((z) => z.name));
+    for (const l of CITY.labels) {
+      if (zoneNames.has(l.name)) continue;
+      const p = cityXY(l.lat, l.lng);
+      svgEl(svg, "text", { class: "city-place", x: p.x, y: p.y, "text-anchor": "middle" }, l.name);
     }
-    svgEl(svg, "line", { class: "trunk-pipe", x1: X0, y1: Y, x2: X1, y2: Y });
-    svgEl(svg, "text", { class: "trunk-end", x: X0, y: 20, "text-anchor": "start" }, "Chembarambakkam");
-    svgEl(svg, "text", { class: "trunk-end", x: X1, y: 20, "text-anchor": "end" }, "City end");
-    [["M1", 0, 12, "start"], ["M2", LENGTH_M, -12, "end"]].forEach(([id, m, dx, anchor]) => {
-      svgEl(svg, "line", { class: "trunk-stem", x1: xAt(m), y1: Y - 20, x2: xAt(m), y2: Y });
-      svgEl(svg, "rect", { class: "trunk-meter", x: xAt(m) - 7, y: Y - 34, width: 14, height: 14, rx: 3 });
-      svgEl(svg, "text", { class: "trunk-label", x: xAt(m) + dx, y: Y - 23, "text-anchor": anchor }, `Meter ${id}`);
-    });
-    const listening = st.kind === "full";
-    loggers.forEach((m, i) => {
-      const hit = burst && (i === burst.a || i === burst.b);
-      const cls = hit ? "trunk-logger is-hit" : listening ? "trunk-logger" : "trunk-logger is-asleep";
-      svgEl(svg, "circle", { class: cls, cx: xAt(m), cy: Y, r: 5 });
-      const last = loggers.length - 1;
-      if ((i % 2 === 0 && i !== last - 1) || i === last) {
-        svgEl(svg, "text", { class: "trunk-km", x: xAt(m), y: Y + 22, "text-anchor": "middle" }, km(m));
+
+    const routeD = ROUTE.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+    svgEl(svg, "path", { class: "city-main-casing", d: routeD });
+    svgEl(svg, "path", { class: "city-main", d: routeD });
+
+    if (burst) {
+      const from = loggers[burst.a];
+      const to = loggers[burst.b];
+      const pts = [pointAt(from), ...ROUTE.filter((p) => p.m > from && p.m < to), pointAt(to)];
+      svgEl(svg, "path", { class: "city-section", d: pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("") });
+    }
+
+    // Street zones, coloured by status.
+    const tn = zoneSummary();
+    for (const z of ZONES) {
+      const p = cityXY(z.lat, z.lng);
+      const status = z.live ? tn.status : zoneStatus(z.nrw);
+      const g = svgEl(svg, "g", { class: `city-zone is-${status}${z.live ? " is-live" : ""}`, tabindex: z.live ? "0" : "-1" });
+      svgEl(g, "title", {}, z.live ? "T. Nagar zone: open the street view" : `${z.name}: sample data`);
+      svgEl(g, "circle", { cx: p.x, cy: p.y, r: z.live ? 10 : 7 });
+      // The live zone's name goes to the right, clear of the end of the main.
+      if (z.live) svgEl(g, "text", { class: "city-zone-label", x: p.x + 14, y: p.y + 4, "text-anchor": "start" }, z.name);
+      else svgEl(g, "text", { class: "city-zone-label", x: p.x, y: p.y - 11, "text-anchor": "middle" }, z.name);
+      if (z.live) {
+        g.addEventListener("click", () => setView("zone"));
+        g.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setView("zone"); } });
       }
-    });
-    svgEl(svg, "text", { class: "trunk-km", x: X0, y: Y + 44, "text-anchor": "start" },
-      `km · ${loggers.length} pressure loggers (circles) · 2 flow meters (squares)` +
-      (listening ? "" : " · grey: not listening"));
-    if (burst) {
-      svgEl(svg, "circle", { class: "trunk-real", cx: xAt(burst.atM), cy: Y, r: 10 });
-      svgEl(svg, "circle", { class: "trunk-est", cx: xAt(burst.kit ? burst.kit.spotM : burst.estM), cy: Y, r: 5 });
     }
+
+    // Meters at both ends, then the loggers.
+    // Labels: M1 below and right of the plant; M2 below and left, clear of the T. Nagar zone.
+    [["M1", 0, "Chembarambakkam plant", 10, 22, "start"], ["M2", LENGTH_M, "T. Nagar inlet", -6, 26, "end"]].forEach(([id, m, where, dx, dy, anchor]) => {
+      const p = pointAt(m);
+      svgEl(svg, "rect", { class: "trunk-meter", x: p.x - 7, y: p.y - 7, width: 14, height: 14, rx: 3 });
+      svgEl(svg, "text", { class: "trunk-label", x: p.x + dx, y: p.y + dy, "text-anchor": anchor }, `${id} · ${where}`);
+    });
+    loggers.forEach((m, i) => {
+      const p = pointAt(m);
+      const hit = burst && (i === burst.a || i === burst.b);
+      const cls = ["trunk-logger", hit ? "is-hit" : listening ? "" : "is-asleep", i === selectedLogger ? "is-selected" : ""].join(" ").trim();
+      const c = svgEl(svg, "circle", { class: cls, cx: p.x, cy: p.y, r: 5, tabindex: "0", role: "button", "aria-label": `Logger ${loggerName(i)}, km ${km(m)}` });
+      svgEl(c, "title", {}, `${loggerName(i)}, km ${km(m)}: click for its pressure history`);
+      const pick = () => { selectedLogger = i; selectMainTab("history"); render(); };
+      c.addEventListener("click", pick);
+      c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    });
+
+    if (burst) {
+      const real = pointAt(burst.atM);
+      const est = pointAt(burst.kit ? burst.kit.spotM : burst.estM);
+      svgEl(svg, "circle", { class: "trunk-real", cx: real.x, cy: real.y, r: 10 });
+      svgEl(svg, "circle", { class: "trunk-est", cx: est.x, cy: est.y, r: 5 });
+    }
+
+    // Scale bar.
+    const p0 = pointAt(LENGTH_M / 2);
+    const metresPerUnit = haversine(p0, { lat: p0.lat, lng: p0.lng + 0.01 }) /
+      (cityXY(p0.lat, p0.lng + 0.01).x - cityXY(p0.lat, p0.lng).x);
+    const w = 5000 / metresPerUnit;
+    const y = CITY.height - 14;
+    svgEl(svg, "rect", { class: "scale-bg", x: 6, y: y - 16, width: w + 12, height: 24, rx: 4 });
+    svgEl(svg, "path", { class: "scale-line", d: `M12,${y - 4} V${y} H${(12 + w).toFixed(1)} V${y - 4}` });
+    svgEl(svg, "text", { class: "scale-text", x: 12 + w / 2, y: y - 5, "text-anchor": "middle" }, "5 km");
   }
 
   // The flagged section, zoomed in: the Stage 2 estimate band, then the kit and its answer.
   function drawSection() {
     const burst = event && event.kind === "burst" ? event : null;
     dom.sectionWrap.hidden = !burst;
+    dom.burstEmpty.hidden = Boolean(burst);
     if (!burst) return;
     const svg = dom.sectionSvg;
     const start = loggers[burst.a];
@@ -346,7 +482,7 @@
   function drawTrace() {
     const burst = event && event.kind === "burst" ? event : null;
     dom.traceWrap.hidden = !burst;
-    if (!burst || document.body.dataset.view !== "main") return;
+    if (!burst || document.body.dataset.view !== "main" || mainTab !== "burst") return;
     const { ctx, w, h } = prepareCanvas(dom.traceCanvas);
     const pad = { left: 46, right: 18, top: 22, bottom: 28 };
     const first = Math.min(burst.arrivalA, burst.arrivalB);
@@ -414,10 +550,271 @@
     ctx.fillText(`${t1.toFixed(1)} s`, w - pad.right, h - 8);
 
     const firstId = burst.arrivalA <= burst.arrivalB ? burst.a : burst.b;
-    dom.traceNote.textContent =
-      `The pressure wave from the burst reaches L${firstId + 1} first. Both loggers time the drop with GPS, ` +
-      `so the gap between the two drops places the burst between them.`;
+    dom.traceNote.textContent = `The pressure wave reaches L${firstId + 1} first. The gap between the two drops places the burst.`;
   }
+
+  // ---------------------------------------------------------------- Tabs under the map
+  const mainTabs = [...dom.tabs.querySelectorAll('[role="tab"]')];
+  let mainTab = "burst";
+
+  function selectMainTab(name) {
+    mainTab = name;
+    for (const t of mainTabs) {
+      const on = t.dataset.tab === name;
+      t.setAttribute("aria-selected", String(on));
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+    }
+    drawTabCharts();
+  }
+
+  mainTabs.forEach((t) => t.addEventListener("click", () => selectMainTab(t.dataset.tab)));
+  dom.tabs.addEventListener("keydown", (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const i = mainTabs.findIndex((t) => t.dataset.tab === mainTab);
+    const next = mainTabs[(i + step + mainTabs.length) % mainTabs.length];
+    selectMainTab(next.dataset.tab);
+    next.focus();
+  });
+
+  function drawTabCharts() {
+    if (document.body.dataset.view !== "main") return;
+    if (mainTab === "burst") drawTrace();
+    if (mainTab === "history") drawLoggerHistory();
+    if (mainTab === "trend") drawGapTrend();
+    if (mainTab === "zones") renderZones();
+    if (mainTab === "health") renderHealth();
+  }
+
+  // ---------------------------------------------------------------- Street zones (item: city overview)
+  // T. Nagar's live state comes from the street-zone view (app.js).
+  function zoneSummary() {
+    const z = window.LeakLensZone && window.LeakLensZone.summary ? window.LeakLensZone.summary() : null;
+    return z || { status: "normal", lostLps: 0 };
+  }
+
+  function renderZones() {
+    const tn = zoneSummary();
+    const rows = ZONES.map((z) => z.live
+      ? { ...z, lostKld: tn.lostLps * 86.4, status: tn.status, nrwText: "live" }
+      : { ...z, status: zoneStatus(z.nrw), nrwText: `${z.nrw}%` })
+      .sort((a, b) => b.lostKld - a.lostKld);
+    dom.zonesTbody.innerHTML = "";
+    for (const r of rows) {
+      const tr = document.createElement("tr");
+      const cells = [r.name, fmt(r.lostKld, 0), r.nrwText];
+      for (const c of cells) {
+        const td = document.createElement("td");
+        td.textContent = c;
+        tr.appendChild(td);
+      }
+      const st = document.createElement("td");
+      const chip = document.createElement("span");
+      chip.className = `chip chip-${r.status}`;
+      chip.textContent = { normal: "Normal", watch: "Watch", alert: "Alert" }[r.status];
+      st.appendChild(chip);
+      tr.appendChild(st);
+      const act = document.createElement("td");
+      if (r.live) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn";
+        b.textContent = "Open street view";
+        b.addEventListener("click", () => setView("zone"));
+        act.appendChild(b);
+      } else {
+        act.textContent = "Sample data";
+        act.className = "muted";
+      }
+      tr.appendChild(act);
+      dom.zonesTbody.appendChild(tr);
+    }
+  }
+
+  // ---------------------------------------------------------------- Network health
+  let healthTick = 0;
+  function renderHealth() {
+    dom.healthSummary.textContent = window.LeakLensOps.renderHealthTable(dom.healthTbody, MAIN_DEVICES, healthTick);
+  }
+
+  // ---------------------------------------------------------------- Logger history (24 h)
+  // A stable wobble per logger and time, so the chart does not change on every redraw.
+  const wobble = (i, t) => Math.sin(t * 0.21 + i * 1.7) * 0.025 + Math.sin(t * 0.047 + i) * 0.03;
+
+  function pressureAt(i, tAbs, burst, burstAt) {
+    const tod = ((tAbs % 1440) + 1440) % 1440;
+    const st = supplyState(tod);
+    const base = 4.4 - 0.045 * i;
+    if (st.kind === "empty") return 0.15 + Math.abs(wobble(i, tAbs)) * 0.5;
+    const win = SUPPLY.find((w) => tod >= w.from && tod < w.to);
+    const elapsed = tod - win.from;
+    let p = base + wobble(i, tAbs);
+    if (st.kind === "filling") {
+      // Filling: pressure climbs, with surges that look like bursts. Loggers ignore them.
+      p = 0.15 + (base - 0.15) * Math.min(1, elapsed / 18) + 0.7 * Math.exp(-elapsed / 9) * Math.sin(elapsed * 1.3);
+    }
+    if (burst && tAbs >= burstAt) {
+      const dist = Math.abs(burst.atM - loggers[i]);
+      const dropBar = Math.min(1.2, 0.25 + burst.lossLps / 150);
+      const share = i === burst.a || i === burst.b ? 1 : Math.exp(-dist / 3000);
+      p -= dropBar * share;
+    }
+    return Math.max(0, p);
+  }
+
+  function drawLoggerHistory() {
+    if (dom.loggerSelect.options.length === 0) {
+      loggers.forEach((m, i) => dom.loggerSelect.add(new Option(`${loggerName(i)} · km ${km(m)}`, String(i))));
+    }
+    dom.loggerSelect.value = String(selectedLogger);
+    const i = selectedLogger;
+    const burst = event && event.kind === "burst" ? event : null;
+    const burstAt = burst ? burst.minute - 15 : Infinity; // shown as having started 15 minutes ago
+    dom.historyHeading.textContent = `${loggerName(i)} at km ${km(loggers[i])}: pressure over the last 24 hours`;
+
+    const { ctx, w, h } = prepareCanvas(dom.historyCanvas);
+    const pad = { left: 40, right: 14, top: 16, bottom: 28 };
+    const t0 = minutes - 1440;
+    const x = (t) => pad.left + ((t - t0) / 1440) * (w - pad.left - pad.right);
+    const y = (p) => pad.top + ((5 - p) / 5) * (h - pad.top - pad.bottom);
+
+    // Supply windows, shaded.
+    ctx.fillStyle = "rgba(11, 111, 164, 0.07)";
+    for (let day = -1; day <= 0; day++) {
+      for (const sw of SUPPLY) {
+        const a = Math.max(t0, Math.floor(minutes / 1440) * 1440 + day * 1440 + sw.from);
+        const b = Math.min(minutes, Math.floor(minutes / 1440) * 1440 + day * 1440 + sw.to);
+        if (b > a) ctx.fillRect(x(a), pad.top, x(b) - x(a), h - pad.top - pad.bottom);
+      }
+    }
+    ctx.font = CHART_FONT;
+    for (let p = 0; p <= 5; p++) {
+      ctx.strokeStyle = COLOR.line;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(p));
+      ctx.lineTo(w - pad.right, y(p));
+      ctx.stroke();
+      ctx.fillStyle = COLOR.muted;
+      ctx.textAlign = "right";
+      ctx.fillText(String(p), pad.left - 6, y(p) + 4);
+    }
+    ctx.beginPath();
+    for (let t = t0; t <= minutes; t += 3) {
+      const p = pressureAt(i, t, burst, burstAt);
+      if (t === t0) ctx.moveTo(x(t), y(p)); else ctx.lineTo(x(t), y(p));
+    }
+    ctx.strokeStyle = COLOR.water;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.lineWidth = 1;
+
+    if (burst) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = COLOR.leak;
+      ctx.beginPath();
+      ctx.moveTo(x(burstAt), pad.top);
+      ctx.lineTo(x(burstAt), h - pad.bottom);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = COLOR.leak;
+      ctx.textAlign = "right";
+      ctx.fillText("Burst", x(burstAt) - 4, pad.top + 12);
+    }
+    // Hour labels every 6 hours.
+    ctx.fillStyle = COLOR.muted;
+    ctx.textAlign = "center";
+    for (let t = Math.ceil(t0 / 360) * 360; t <= minutes; t += 360) ctx.fillText(hhmm(((t % 1440) + 1440) % 1440), x(t), h - 8);
+    ctx.textAlign = "left";
+    ctx.fillText("bar", 4, pad.top + 4);
+  }
+
+  // ---------------------------------------------------------------- Meter gap over 14 days
+  // Daily M1 − M2 gap for the last 14 days, and the day it was flagged (-1 if not).
+  function gapSeries() {
+    const days = 14;
+    const ev = event;
+    const values = [];
+    for (let d = 0; d < days; d++) {
+      const daysAgo = days - 1 - d;
+      let v = NORMAL_GAP_LPS + Math.sin(d * 2.3) * 0.8 + Math.cos(d * 1.1) * 0.5;
+      if (daysAgo === 9) v += 16; // one bad meter day, e.g. a calibration: one day only
+      if (ev && ev.kind === "seep" && daysAgo < ev.startedDaysAgo) {
+        v += ev.lossLps * Math.min(1, (ev.startedDaysAgo - daysAgo) / ev.startedDaysAgo);
+      }
+      if (ev && ev.kind === "burst" && daysAgo === 0) v += ev.lossLps;
+      values.push(Math.max(0, v));
+    }
+    // Flag only when the gap stays above the meter error for 3 days in a row.
+    let flagged = -1;
+    for (let d = 2; d < days; d++) {
+      if (values[d] > allowedLps && values[d - 1] > allowedLps && values[d - 2] > allowedLps) { flagged = d; break; }
+    }
+    return { days, values, flagged };
+  }
+
+  function drawGapTrend() {
+    const ev = event;
+    const { days, values, flagged } = gapSeries();
+
+    const { ctx, w, h } = prepareCanvas(dom.gapCanvas);
+    const pad = { left: 40, right: 14, top: 18, bottom: 28 };
+    const top = Math.max(30, Math.ceil(Math.max(...values) / 10) * 10);
+    const bw = (w - pad.left - pad.right) / days;
+    const y = (v) => pad.top + ((top - v) / top) * (h - pad.top - pad.bottom);
+    ctx.font = CHART_FONT;
+    for (let v = 0; v <= top; v += 10) {
+      ctx.strokeStyle = COLOR.line;
+      ctx.beginPath();
+      ctx.moveTo(pad.left, y(v));
+      ctx.lineTo(w - pad.right, y(v));
+      ctx.stroke();
+      ctx.fillStyle = COLOR.muted;
+      ctx.textAlign = "right";
+      ctx.fillText(String(v), pad.left - 6, y(v) + 4);
+    }
+    values.forEach((v, d) => {
+      const over = v > allowedLps;
+      ctx.fillStyle = d >= flagged && flagged >= 0 && over ? COLOR.leak : over ? COLOR.warn : COLOR.water;
+      const x0 = pad.left + d * bw + bw * 0.18;
+      ctx.fillRect(x0, y(v), bw * 0.64, y(0) - y(v));
+      ctx.fillStyle = COLOR.muted;
+      ctx.textAlign = "center";
+      const daysAgo = days - 1 - d;
+      if (daysAgo % 2 === 0) ctx.fillText(daysAgo === 0 ? "today" : `−${daysAgo}`, x0 + bw * 0.32, h - 8);
+    });
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = COLOR.warn;
+    ctx.beginPath();
+    ctx.moveTo(pad.left, y(allowedLps));
+    ctx.lineTo(w - pad.right, y(allowedLps));
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = COLOR.warn;
+    ctx.textAlign = "left";
+    ctx.fillText(`Meter error, ${fmt(allowedLps)} L/s`, pad.left + 4, y(allowedLps) - 5);
+    ctx.fillStyle = COLOR.muted;
+    ctx.fillText("L/s", 4, pad.top + 4);
+    const spike = 14 - 1 - 9;
+    ctx.fillStyle = COLOR.ink;
+    ctx.textAlign = "center";
+    ctx.fillText("one day only: ignored", pad.left + spike * bw + bw / 2, y(values[spike]) - 6);
+
+    dom.gapNote.textContent = flagged >= 0
+      ? `Flagged ${13 - flagged === 0 ? "today" : 13 - flagged === 1 ? "yesterday" : `${13 - flagged} days ago`}: the gap stayed above the meter error for 3 days in a row. The one-day jump 9 days ago was ignored.`
+      : ev && ev.kind === "burst"
+        ? "A burst shows up today only; the pressure loggers flagged it within seconds, so the meters just confirm it."
+        : ev && ev.kind === "seep"
+          ? "The gap grew, but has not stayed above the meter error for 3 days in a row, so nothing is flagged."
+          : "Normal: the gap stays under the meter error. The one-day jump 9 days ago was ignored, so it raised no false alarm.";
+  }
+
+  dom.loggerSelect.addEventListener("change", () => {
+    selectedLogger = Number(dom.loggerSelect.value);
+    render();
+  });
 
   // ---------------------------------------------------------------- Result panel
   const STAGE_TITLES = ["Is water missing?", "Which section?", "Exactly where?"];
@@ -469,14 +866,19 @@
     const ev = event;
     dom.kitBtn.classList.add("hidden");
     dom.realRow.classList.add("hidden");
+    dom.savedRow.classList.add("hidden");
+    dom.foundRow.classList.add("hidden");
+    document.getElementById("trunk-without-row").classList.toggle("hidden", !(ev && ev.kind === "burst"));
+    dom.warn.classList.add("hidden");
+    dom.woBtn.classList.add("hidden");
     dom.result.textContent = "";
     const gap = renderMeters(ev && (ev.kind === "burst" || ev.kind === "seep") ? ev.lossLps : 0);
 
     if (!ev || ev.kind === "ignored") {
-      dom.where.textContent = "25 km main, Chembarambakkam to the city";
+      dom.where.textContent = `${km(LENGTH_M)} km main, Chembarambakkam to T. Nagar`;
       if (st.kind === "empty") {
         dom.headline.textContent = "No supply right now";
-        dom.hint.textContent = `The main is empty, so there is nothing to measure. Loggers sleep to save battery until ${hhmm(st.next)}.`;
+        dom.hint.textContent = `The main is empty. Loggers sleep until ${hhmm(st.next)}.`;
         renderStages([
           { status: "todo", detail: `Paused until ${hhmm(st.next)}` },
           { status: "todo", detail: "Loggers asleep" },
@@ -487,8 +889,7 @@
       if (ev && ev.kind === "ignored") {
         dom.headline.textContent = "Surge ignored";
         dom.hint.textContent =
-          `The loggers saw a big pressure swing, but the main is still filling and filling surges look just like bursts. ` +
-          `They start judging pressure at ${hhmm(ev.steadyAt)}, once it has been steady for ${STEADY_MIN} minutes.`;
+          `The main is still filling, and filling surges look like bursts. Loggers start judging pressure at ${hhmm(ev.steadyAt)}.`;
         renderStages([
           { status: "todo", detail: "Meters settle while the main fills" },
           { status: "stop", detail: "Ignored: main still filling" },
@@ -498,10 +899,10 @@
       }
       dom.headline.textContent = st.kind === "filling" ? "Main is filling" : "Main is normal";
       dom.hint.textContent = st.kind === "filling"
-        ? `Loggers start listening at ${hhmm(st.steadyAt)}. Try "Simulate burst" now to see a filling surge ignored.`
-        : "Simulate a burst or a slow leak to see what the meters and loggers report.";
+        ? `Loggers start listening at ${hhmm(st.steadyAt)}.`
+        : "Simulate a burst or a slow leak.";
       renderStages([
-        { status: "todo", detail: `Watching: gap ${fmt(gap)} L/s is inside the meter error` },
+        { status: "todo", detail: "Meters balanced" },
         { status: "todo", detail: st.kind === "full" ? `${loggers.length} loggers listening` : "Waiting for steady pressure" },
         { status: "todo", detail: "Kit waits for a flagged section" }
       ]);
@@ -509,24 +910,31 @@
     }
 
     if (ev.kind === "seep") {
-      dom.where.textContent = "25 km main, Chembarambakkam to the city";
-      if (gap > allowedLps) {
-        dom.headline.textContent = "Water missing somewhere on the main";
-        dom.hint.textContent =
-          `M1 and M2 differ by ${fmt(gap)} L/s, more than the ${fmt(allowedLps)} L/s meter error, but no logger sees a pressure drop. ` +
-          "Slow leaks don't send a pressure wave, so the kit surveys the main section by section.";
+      dom.where.textContent = `${km(LENGTH_M)} km main, Chembarambakkam to T. Nagar`;
+      const trend = gapSeries();
+      if (gap > allowedLps && trend.flagged < 0) {
+        dom.headline.textContent = "Watching the meters";
+        dom.hint.textContent = "Today's gap is over the meter error, but it must stay there 3 days in a row before it counts. See the 14-day trend.";
         renderStages([
-          { status: "done", detail: `Gap ${fmt(gap)} L/s, over the ${fmt(allowedLps)} L/s meter error` },
-          { status: "stop", detail: "No pressure drop on any logger" },
+          { status: "active", detail: `${fmt(gap)} L/s today; needs 3 days in a row` },
+          { status: "todo", detail: "No pressure drop" },
+          { status: "todo", detail: "Waits for Stage 1" }
+        ]);
+      } else if (gap > allowedLps) {
+        dom.headline.textContent = "Water missing somewhere on the main";
+        dom.hint.textContent = "Slow leaks send no pressure wave, so the kit surveys the main section by section.";
+        dom.savedRow.classList.remove("hidden");
+        dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).text;
+        renderStages([
+          { status: "done", detail: `${fmt(gap)} L/s missing` },
+          { status: "stop", detail: "No pressure drop" },
           { status: "active", detail: `Kit surveys all ${SECTIONS} sections` }
         ]);
       } else {
         dom.headline.textContent = "Too small to see";
-        dom.hint.textContent =
-          `A ${fmt(ev.lossLps)} L/s leak keeps the gap at ${fmt(gap)} L/s, inside the ${fmt(allowedLps)} L/s meter error, and makes no pressure drop. ` +
-          "This is the honest limit of the system.";
+        dom.hint.textContent = `A ${fmt(ev.lossLps)} L/s leak is inside the meters' error and makes no pressure drop. This is the system's limit.`;
         renderStages([
-          { status: "stop", detail: `Gap ${fmt(gap)} L/s is inside the meter error` },
+          { status: "stop", detail: "Inside the meters' error" },
           { status: "todo", detail: "No pressure drop" },
           { status: "todo", detail: "Nothing to send the kit to" }
         ]);
@@ -535,18 +943,22 @@
     }
 
     // Burst
-    const section = `L${ev.a + 1}–L${ev.b + 1}, km ${km(loggers[ev.a])}–${km(loggers[ev.b])}`;
-    const stage1 = { status: "done", detail: `Gap ${fmt(gap)} L/s, over the ${fmt(allowedLps)} L/s meter error` };
-    const stage2 = { status: "done", detail: `${section}, about ${Math.round(ev.fromA)} m from L${ev.a + 1} (±${ev.errM} m)` };
-    dom.where.textContent = `Burst, section ${section}`;
+    const stage1 = { status: "done", detail: `${fmt(gap)} L/s missing` };
+    const stage2 = { status: "done", detail: `Section L${ev.a + 1}–L${ev.b + 1}` };
+    dom.where.textContent = `Burst, km ${km(loggers[ev.a])}–${km(loggers[ev.b])}`;
     const stage2Formula =
       `Stage 2: ${formula(ev.L, WAVE_MPS, ev.dt, 3)} = ${Math.round(ev.fromA)} m from L${ev.a + 1}.`;
 
+    dom.savedRow.classList.remove("hidden");
+    dom.saved.textContent = window.LeakLensOps.savings(ev.lossLps).text;
+    dom.warn.classList.remove("hidden");
+    dom.warn.textContent = window.LeakLensOps.CONTAMINATION_NOTE;
+    dom.foundRow.classList.remove("hidden");
+    dom.found.textContent = ev.kit ? "Under 1 s + 1 kit visit" : "Under 1 s (section)";
+
     if (!ev.kit) {
       dom.headline.textContent = `Suspect section: L${ev.a + 1}–L${ev.b + 1}`;
-      dom.hint.textContent =
-        `The pressure drop reached L${ev.b + 1} ${Math.round(Math.abs(ev.dt) * 1000)} ms ${ev.dt >= 0 ? "after" : "before"} L${ev.a + 1}. ` +
-        `Send the kit to the ±${ev.errM} m stretch around ${Math.round(ev.fromA)} m from L${ev.a + 1}, not the whole ${km(ev.L)} km.`;
+      dom.hint.textContent = `About ${fmt(Math.round(ev.fromA), 0)} m from L${ev.a + 1} (±${ev.errM} m). The kit only needs to cover that stretch.`;
       dom.kitBtn.classList.remove("hidden");
       dom.result.textContent = stage2Formula;
       renderStages([stage1, stage2, { status: "active", detail: "Send the portable kit" }]);
@@ -555,17 +967,16 @@
 
     const kit = ev.kit;
     const fromLogger = Math.round(kit.spotM - loggers[ev.a]);
-    dom.headline.textContent = `Dig ${fmt(fromLogger, 0)} m from L${ev.a + 1}`;
-    dom.hint.textContent =
-      `${kit.positions.length} kit hydrophones at air valves, about ${KIT_SPACING_M} m apart. ` +
-      `K${kit.i + 1} and K${kit.i + 2} (${kit.span} m apart) hear the leak; their recordings place it to within about ${kit.accuracyM} m.`;
+    dom.headline.textContent = `Dig ${fmt(fromLogger, 0)} m along the main from L${ev.a + 1}`;
+    dom.hint.textContent = `Kit hydrophones K${kit.i + 1} and K${kit.i + 2} heard it, to within about ${kit.accuracyM} m.`;
     dom.realRow.classList.remove("hidden");
     const off = Math.round(Math.abs(kit.spotM - ev.atM));
     dom.real.textContent = off < 1 ? "Under 1 m" : `${off} m (Stage 2 alone: ${Math.round(Math.abs(ev.estM - ev.atM))} m)`;
     dom.result.textContent =
       `${stage2Formula} Stage 3: ${formula(kit.span, SOUND_MPS, kit.dt, 4)} = ` +
       `${Math.round(kit.fromNode)} m from K${kit.i + 1}, so ${fmt(fromLogger, 0)} m from L${ev.a + 1}.`;
-    renderStages([stage1, stage2, { status: "done", detail: `Dig ${fmt(fromLogger, 0)} m from L${ev.a + 1}, within about ${kit.accuracyM} m` }]);
+    renderStages([stage1, stage2, { status: "done", detail: `Within about ${kit.accuracyM} m` }]);
+    dom.woBtn.classList.remove("hidden");
   }
 
   function render() {
@@ -573,14 +984,53 @@
     drawMain();
     drawSection();
     renderPanel();
-    drawTrace();
+    drawTabCharts();
+    dom.lead.textContent =
+      `2 flow meters and ${loggers.length} pressure loggers watch the whole ${km(LENGTH_M)} km main from Chembarambakkam to T. Nagar. ` +
+      "The portable kit goes only to the section they flag.";
   }
 
+  // T. Nagar's status and the device "last report" times change, so refresh them now and then.
+  setInterval(() => {
+    healthTick += 1;
+    if (document.body.dataset.view !== "main") return;
+    drawMain();
+    if (mainTab === "zones") renderZones();
+    if (mainTab === "health") renderHealth();
+  }, 2500);
+
   // ---------------------------------------------------------------- Wiring
-  dom.burstBtn.addEventListener("click", simulateBurst);
+  dom.burstBtn.addEventListener("click", () => simulateBurst());
   dom.seepBtn.addEventListener("click", simulateSlowLeak);
   dom.clearBtn.addEventListener("click", clearEvent);
   dom.kitBtn.addEventListener("click", deployKit);
+  dom.woBtn.addEventListener("click", () => {
+    const o = createMainOrder();
+    if (o) window.LeakLensOps.openDialog(o);
+  });
+
+  // A work order for the located burst: one per burst.
+  function createMainOrder() {
+    const ev = event;
+    if (!ev || ev.kind !== "burst" || !ev.kit) return null;
+    const spot = pointAt(ev.kit.spotM);
+    const fromLogger = Math.round(ev.kit.spotM - loggers[ev.a]);
+    const id = ev.id;
+    return window.LeakLensOps.createOrder({
+      key: `main-${id}`,
+      title: "Burst on the trunk main",
+      priority: "P1 · urgent",
+      place: `Trunk main, km ${km(ev.kit.spotM)}, between ${loggerName(ev.a)} and ${loggerName(ev.b)} (assumed route: ${CITY.routeRoads})`,
+      digText: `Dig ${fmt(fromLogger, 0)} m along the main from ${loggerName(ev.a)}`,
+      lat: spot.lat,
+      lng: spot.lng,
+      pipe: "Large mild-steel trunk main (assumed; most of Chennai's transmission mains are mild steel)",
+      lossLps: ev.lossLps,
+      contamination: true,
+      valves: `on the main either side of ${loggerName(ev.a)}–${loggerName(ev.b)}`,
+      onRepair: () => { if (event && event.id === id) { event = null; render(); } }
+    });
+  }
   dom.timeInput.addEventListener("input", () => {
     const before = supplyState(minutes).kind;
     minutes = Number(dom.timeInput.value);
@@ -593,9 +1043,25 @@
     if (resizeRaf) cancelAnimationFrame(resizeRaf);
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = null;
-      drawTrace();
+      drawTabCharts();
     });
   });
 
   render();
+
+  // Used by the guided demo (demo.js).
+  window.LeakLensMain = {
+    setView,
+    setTime(min) {
+      minutes = min;
+      dom.timeInput.value = String(min);
+      event = null;
+      render();
+    },
+    burst: (atM) => simulateBurst(atM),
+    sendKit: deployKit,
+    clear: clearEvent,
+    createOrder: createMainOrder,
+    lengthM: LENGTH_M
+  };
 })();

@@ -1,7 +1,7 @@
 {
   "name": "leaklens-prototype",
   "version": "1.0.0",
-  "description": "LeakLens Zone 4 control room acoustic leak detection prototype (FutureX 2026 Ideathon)",
+  "description": "LeakLens three-stage leak detection prototype: flow balance, pressure loggers and a portable acoustic kit (FutureX 2026 Ideathon)",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

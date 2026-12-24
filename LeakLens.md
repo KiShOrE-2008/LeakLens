@@ -228,60 +228,99 @@ $$x = \frac{L - c\,\Delta t}{2}$$
 
 A working web dashboard at `localhost:3000` (plain JavaScript: `index.html`, `app.js`, `map-data.js`, `trunk.js`, `styles.css`). **The streets are real (OpenStreetMap, T. Nagar); the pipes, sensors and readings are simulated.**
 
-### 10.1 What the street-zone view shows (T. Nagar)
+It has three views, switched from the header. It opens on **City**, so the first thing judges see is the whole main being watched on a real map. **Street zone (T. Nagar)** shows the same three stages on real streets, and **Crew phone** shows the repair crew's side. Both views have a **stage tracker** at the top of the result panel: *Stage 1: Is water missing? → Stage 2: Which section? → Stage 3: Exactly where?* Each step is marked done, in progress or stopped, with a one-line answer.
+
+### 10.1 What the City view shows (all three stages at trunk scale)
+
+The map shows the **real main roads and lakes of western Chennai** (OpenStreetMap). The trunk main is drawn along an **assumed route** on main roads, from the Chembarambakkam plant to the T. Nagar inlet: Chembarambakkam Rd, NH48, Mount–Poonamallee Rd, Arcot Rd and NSK Salai. It is **22.7 km long** (the real CMWSSB route is not public). The main ends at the T. Nagar zone, so the two views are connected.
+
+| Stage | In the prototype |
+|---|---|
+| **1. Flow balance** | Meters M1 (plant) and M2 (T. Nagar inlet). The gap is compared with the meters' combined error (1.5% of 900 L/s = 13.5 L/s) |
+| **2. Pressure loggers** | 17 loggers every 1.5 km along the route. **Simulate burst:** the two loggers that see the pressure drop first mark the section on the map, and x = (L − cΔt) ÷ 2 (pressure-wave speed 1,000 m/s) gives a first estimate with an error band. A **pressure-trace chart** shows the two drops arriving Δt apart |
+| **3. Portable kit** | **Send kit to this section** places hydrophones at air valves about 100 m apart, covering only the stretch Stage 2 pointed to. A **zoomed section strip** shows the Stage 2 band, the kit nodes, the real spot and the answer |
+
+Tabs under the map:
+- **Burst detail:** the zoomed section and the pressure trace.
+- **Logger history:** click any logger (or pick one) to see its pressure over the last 24 hours: empty, filling surges (ignored), full, and any burst.
+- **14-day trend:** the daily M1 − M2 gap. A slow leak is flagged only after it stays above the meter error **3 days in a row**; a one-day meter glitch 9 days ago is shown being ignored.
+- **Zones:** the city's street zones ranked by water lost, coloured normal / watch / alert on the map. T. Nagar is live; the others are sample data.
+- **Network health:** battery, last report, LoRa signal and status for every meter and logger (one with a low battery, one on 4G backup).
+
+Other features:
+- **Supply-aware timeline:** a time-of-day slider over an example pumping schedule (04:30–10:00 and 16:00–20:30). While the main is **full**, loggers listen. During the first 30 minutes of **filling**, a burst is reported as "Surge ignored". With **no supply**, loggers are greyed out and the meters read 0.
+- **Simulate slow leak:** meter gap with no pressure drop. If it hasn't lasted 3 days, Stage 1 keeps watching; once it has, the kit surveys section by section. If the gap is inside the meter error, it is **"Too small to see"** (the honest limit).
+- **Scale bar** (5 km) on the map.
+
+### 10.1b Operations features (both views)
+
+- **Saved by fixing:** water lost per day and its cost at ₹15–50 per kL (estimate), for example "135 kL a day, about ₹2,000–₹6,800 a day".
+- **Found in / Without LeakLens:** how long detection took, against "usually weeks, when water surfaces or a road caves in".
+- **Contamination warning:** shown on every burst, and in the street zone when pressure near the leak falls below 2.2 bar: flush and test water quality before restoring supply.
+- **Create work order:** a printable slip with priority (P1–P3 by leak size), place, dig distance along the pipe, GPS with a Google Maps link, pipe details, loss, the valves to close and the crew steps.
+- **Crew phone view:** open jobs with a Navigate button, a step checklist, a repair photo (kept in the browser only) and **Mark repaired**, which also clears the leak on the dashboard.
+
+### 10.2 What the Street zone view shows (T. Nagar)
 
 | Stage | In the prototype |
 |---|---|
 | **1. Flow balance** | Branch A and B meters vs. home meters; flow into the zone vs. normal night use; "missing water" flag when the gap is above the allowed 0.4 L/s or 3% |
-| **2. Pressure loggers** | 9 loggers (N1–N9) at street junctions read pressure and sound. When none hears the leak, the pipe whose two end loggers show the biggest pressure drop is shown as the **Suspect section** |
-| **3. Portable kit** | **Deploy portable kit** button clamps kit nodes (K1, K2…) along the suspect pipe. The two loudest neighbouring nodes are cross-correlated and the leak spot is shown as "Dig X m from N2" |
+| **2. Pressure loggers** | 9 loggers (N1–N9) at street junctions measure **pressure only**; they do not listen for leaks. A leak is reported only when Stage 1 (missing water) and Stage 2 (low pressure) agree for 3 readings in a row. The pipe whose two end loggers dropped most is the **Suspect section** |
+| **3. Portable kit** | **Deploy portable kit** clamps kit nodes (K1, K2…) along the suspect pipe. The two loudest neighbouring nodes are cross-correlated and the spot is shown as "Dig X m from N2". The kit is the only thing that hears leaks |
 
 Other features:
+- **Map colours:** orange ring = pressure low; red = ends of the suspect section; yellow squares = kit nodes. The legend lists only symbols currently on the map.
+- **Real distances:** pipe lengths follow the OpenStreetMap streets (checked to within 1–2 m). The map has a scale bar, distances are stated "along the pipe", and each dig spot has an "Open in Google Maps" link. The inlet main is drawn as an arrow at the map edge (Chembarambakkam is about 19 km away in a straight line), not as a nearby lake.
+- **One result card:** stage tracker, a one-line answer, and a "How we know" drawer with the confidence checks.
+- **Confidence score in stage order:** missing water (25%), night flow (15%), pressure drop (20%), leak sound from the kit (40%).
+- **Tabs:** Water meters, Pressure loggers (pressure over time against the normal level and the 0.1 bar alert line), How it was located, and Records (signed event log and pipe risk table).
 - **Pipe material matters:** each pipe has its own sound speed and hearing range (ductile iron 1,250 m/s / 99 m; cast iron 1,200 m/s / 38 m; HDPE/PVC 400 m/s / 16 m). Kit spacing follows it: about 158 m, 61 m and 26 m.
-- **GPS-PPS timing:** clock error between nodes set to 0.1 ms.
-- **Night/day switch:** daytime traffic noise lowers the leak score; a one-off loud truck is filtered by the 3-readings-in-a-row rule.
-- **Correlation chart and formula** shown for every located leak.
-- **Illegal tap:** branch water missing with no leak sound.
-- **Pipe risk table:** age, material and past leaks give a risk score for replacement planning.
-- **Security log:** alerts signed with HMAC-SHA256 per device; "Send fake packet" tests a made-up signature, a stolen key and a replayed packet, and each is blocked.
-
-### 10.2 What the "25 km main" tab shows (Stages 1 and 2 at trunk scale)
-
-- A schematic 25 km main from Chembarambakkam with **2 flow meters and 18 pressure loggers** every 1.5 km.
-- **Simulate burst:** the two loggers either side see the pressure drop first; the section is boxed and the spot is estimated with x = (L − cΔt) ÷ 2 (pressure-wave speed 1,000 m/s), with an error estimate.
-- **Simulate slow leak:** shows meter imbalance with no pressure drop, and shows when a leak is **too small for the meters' ~1.5% error** (the honest limit).
+- **GPS-PPS timing:** clock error between kit nodes set to 0.1 ms.
+- **Night/day switch:** daytime traffic noise weakens the kit's correlation match.
+- **Correlation chart and formula** ("How it was located" tab) for every located leak.
+- **More scenarios menu:**
+  - **Add illegal tap:** Stage 1 flags missing water, but Stage 2 stops because no logger sees a pressure drop, so the crew checks house connections for suction motors.
+  - **Send fake packet:** alerts are signed with HMAC-SHA256 per device. It tries a made-up signature, a stolen key and a replayed packet, and each is blocked (Records tab).
+- **Pipe risk table** (Records tab): age, material and past leaks give a risk score for replacement planning.
 
 ### 10.3 Test results (simulated)
 
 | Test | Result |
 |---|---|
-| Demo start: cast-iron N2–N5, leak 79.7 m from N2 | Fixed loggers can't hear it → suspect section North Usman Rd → kit of 5 nodes → "Dig 80 m from N2", under 1 m off |
-| Ductile-iron N3–N4, leak in the middle | Heard by fixed loggers directly: "Dig 122 m from N3" |
-| Plastic N4–N6 (458 m) | Only the kit finds it: 19 nodes, 3 moves of an 8-node kit → 182 m (real 183 m) |
-| Daytime, cast iron | Kit still finds it: 84 m from N2 |
-| 25 km main, burst | Correct 1.5 km section every run; spot within about 30–45 m |
+| Demo start: cast-iron N2–N5, leak 79.7 m from N2 | Meters + pressure → suspect section North Usman Rd → kit (61 m spacing) → "Dig 80 m from N2", under 1 m off |
+| Ductile-iron N3–N4 | Pressure flags the section, kit finds it: "Dig 122 m from N3", 2 m off |
+| Plastic N4–N6 (458 m) | 19 kit nodes, 3 moves of an 8-node kit, 26 m apart → 58 m from N4, under 1 m off |
+| Daytime, small leak, cast iron | Kit still finds it: 120 m from N2, 1 m off |
+| Illegal tap, Branch B | 3.0 L/s missing, no pressure drop → "Possible illegal tap" |
+| City main, 6 bursts in a row | Correct 1.5 km section every run. Stage 2 alone: 2–15 m off (error band ±30–45 m). With the kit: within about 1 m |
+| City main, burst while filling | "Surge ignored"; no false alarm |
+| City main, slow leak | Flagged only after 3 days above the 13.5 L/s meter error. Below it: "Too small to see" |
 
 ### 10.4 Demo script for the judges
 
-1. Open the app: "Branch B is missing water and pressure is down, but no logger hears the leak."
-2. Point to **Suspect section: North Usman Rd** (Stage 2).
-3. Click **Deploy portable kit** → "Dig 80 m from N2". Open "How it was located" for the correlation and formula (Stage 3).
-4. Click a ductile-iron pipe (heard directly) and a plastic pipe (kit only) to show that material matters.
-5. Open **25 km main**: simulate a burst, then a slow leak to show the limit.
+Click **Guided demo** in the header. It walks through these steps with a caption for each (Next ▸ / Back or arrow keys, Esc to exit), sets up every step itself and freezes the street-zone clock.
+
+1. The app opens on **City**: "Two meters and 17 loggers watch the whole 22.7 km main, on real roads. The dots are the city's street zones."
+2. Click **Simulate burst**. Point to the boxed section, the stage tracker (Stage 1 ✓, Stage 2 ✓) and the **pressure-trace chart** (the two drops arrive Δt apart).
+3. Click **Send kit to this section** → "Dig X m from L…", within about 1 m. Point out that the kit covered only a few hundred metres, not the whole 1.5 km.
+4. Move the time slider into the **filling** window and simulate a burst: "Surge ignored." Then **Simulate slow leak** to show the meter limit.
+5. Switch to **Street zone (T. Nagar)**: "Branch B is missing water and pressure is down at N2 and N5." Click **Deploy portable kit** → "Dig 80 m from N2". Open **How it was located** for the correlation and formula.
+6. Click a plastic pipe to show the kit nodes going closer together (material matters).
 
 ### 10.5 Known simplifications
 
 - All readings are simulated; no hardware is connected yet.
 - Kit results are dashboard notes (not signed), because kit nodes don't have server keys yet.
 - The kit picks the right pair from loudness, like a crew would.
-- The street zone is treated as 24x7 supply (like the T. Nagar pilot), so night listening works. In alternate-day areas, loggers listen only while the pipe is full.
-- The 25 km main is schematic, not to scale.
+- The street zone is treated as 24x7 supply (like the T. Nagar pilot), so the kit can listen at night. The pumping schedule on the main is an **example**; replace it with real CMWSSB timings.
+- Kit spacing on the main (100 m) and leak-sound speed in the main (1,200 m/s) are assumed values; both would be set on site.
+- The main's route is assumed (main roads, via a public router), and is 22.7 km rather than the 25 km used for costing in §12. Zones other than T. Nagar carry sample numbers only. Device health values are simulated.
 
 ### 10.6 Features for the full version
 
 - GPS map of the whole network, coloured by section status (normal / watch / alert).
-- Live data from real loggers and Metrowater bulk meters.
-- Pressure graphs per logger, with burst markers.
+- Live data from real loggers and Metrowater bulk meters, and real pumping schedules.
+- Load real recordings from the test rig into the correlation view.
 - Work-order list for crews.
 
 ---
@@ -349,7 +388,7 @@ Compared with permanent vibration nodes everywhere (₹8 lakh to over ₹60 lakh
 | Does it work on plastic pipes? | Shorter range, so the kit nodes go closer together (~30 m). |
 | Cost? | Prototype ₹15–25k; 25 km main ≈ ₹6–12 lakh installed (estimate). |
 | Who installs it? | Pilot with CMWSSB in a 24x7 zone (e.g. Area XIII or the T. Nagar pilot). |
-| Do you have a working demo? | Yes: a web prototype on real T. Nagar streets shows all three stages, plus a 25 km main view. Readings are simulated; hardware is the next step. |
+| Do you have a working demo? | Yes: a web prototype shows all three stages on a 22.7 km main drawn on real Chennai roads and on real T. Nagar streets, with work orders and a crew phone view. Readings are simulated; hardware is the next step. |
 
 ---
 

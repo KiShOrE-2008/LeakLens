@@ -32,6 +32,8 @@
   const METER_ALLOWANCE_SHARE = 0.03;
   const PRESSURE_DROP_MIN_BAR = 0.1;
   const PRESSURE_SENSOR_NOISE_BAR = 0.02;
+  // Below this, dirty groundwater can be pulled into the pipe through the leak.
+  const LOW_PRESSURE_BAR = 2.2;
   const SIGNAL_READINGS = 3;
   const SVG_W = 760;
   const SVG_H = 460;
@@ -90,7 +92,8 @@
     { id: "N8-N9", a: "N8", b: "N9", lengthM: 418, street: "Nathamuni St",      branch: "B", material: "Ductile Iron", ageYears: 24, pastLeaks: 1 }
   ];
 
-  // Schematic supply route, drawn close to the zone. The real lake is far to the west.
+  // The inlet main enters the zone from the west. Chembarambakkam itself is far off the map,
+  // so only an arrow and a label are drawn at the map edge, not a lake.
   const SUPPLY = {
     lake: { lat: 13.0458, lng: 80.2280 },
     junction: { lat: 13.0458, lng: 80.2293 },
@@ -180,6 +183,20 @@
     wavesLayer: document.getElementById("waves-layer"),
     markersLayer: document.getElementById("markers-layer"),
     nodesLayer: document.getElementById("nodes-layer"),
+    scaleLayer: document.getElementById("scale-layer"),
+    legendLow: document.getElementById("legend-low"),
+    zoneWoBtn: document.getElementById("zone-wo-btn"),
+    zoneSavedRow: document.getElementById("zone-saved-row"),
+    zoneSaved: document.getElementById("zone-saved"),
+    zoneFoundRow: document.getElementById("zone-found-row"),
+    zoneFound: document.getElementById("zone-found"),
+    zoneWarn: document.getElementById("zone-warn"),
+    zoneHealthTbody: document.getElementById("zone-health-tbody"),
+    zoneHealthSummary: document.getElementById("zone-health-summary"),
+    legendSuspect: document.getElementById("legend-suspect"),
+    legendKit: document.getElementById("legend-kit"),
+    legendReal: document.getElementById("legend-real"),
+    mapsLink: document.getElementById("maps-link"),
     leakPicker: document.getElementById("leak-picker"),
     alertCardContainer: document.getElementById("alert-card-container"),
     noAlertState: document.getElementById("no-alert-state"),
@@ -483,6 +500,7 @@
       pressureDropBar: 0.38,
       severityKey: "medium",
       detectedTime: "02:16",
+      startMinutes: 2 * 60 + 10,
       readings: CONFIRM_READINGS,
       confirmed: true,
       located: false
@@ -615,6 +633,7 @@
     const leak = locateWithKit();
     if (!leak) return false;
     leak.detectedTime = nowStr;
+    leak.locatedMinutes = state.clockMinutes;
     const pipe = pipeById[leak.pipeId];
     addLogEntry(
       nowStr,
@@ -837,6 +856,7 @@
       pressureDropBar: profile.pressureDropBar,
       severityKey: state.severityKey,
       detectedTime: formatTime(state.clockMinutes),
+      startMinutes: state.clockMinutes,
       readings: 0,
       confirmed: false,
       located: false
@@ -951,6 +971,7 @@
         addLogEntry(nowStr, "Leak removed before it was confirmed, so no repair was recorded", "info");
       }
       state.leaks = state.leaks.filter((l) => l !== leak);
+      window.LeakLensOps.closeByKey(`zone-${leak.id}`);
       if (state.kit && !state.leaks.some((l) => l.pipeId === state.kit.pipeId)) state.kit = null;
       selectLeak(selectedLeak());
       advanceTelemetryTick();
@@ -975,6 +996,7 @@
     if (state.leaks.length > 0) {
       for (const leak of state.leaks) {
         if (leak.confirmed) pipeById[leak.pipeId].pastLeaks += 1;
+        window.LeakLensOps.closeByKey(`zone-${leak.id}`);
       }
       state.leaks = [];
       state.kit = null;
@@ -1057,7 +1079,7 @@
     }
     const lake = projectLatLng(SUPPLY.lake.lat, SUPPLY.lake.lng);
     const junction = projectLatLng(SUPPLY.junction.lat, SUPPLY.junction.lng);
-    for (let dx = -40; dx <= 40; dx += 20) block(lake.x + dx, lake.y - 14, 42);
+    for (let dx = -10; dx <= 130; dx += 20) block(lake.x + dx, lake.y + 28, 26);
     for (let t = 0; t <= 1; t += 0.1) {
       block(lake.x + (junction.x - lake.x) * t, lake.y - 12, 22);
       for (const id of Object.values(SUPPLY.feeds)) {
@@ -1110,6 +1132,7 @@
     updateScreenCoords();
     renderStreetMap();
     buildSupplyLayer();
+    renderScaleBar();
 
     dom.pipesLayer.innerHTML = "";
     dom.nodesLayer.innerHTML = "";
@@ -1216,20 +1239,17 @@
     };
     drawPipe(lake, junction);
 
-    const water = svgEl(
-      "g",
-      { transform: `translate(${lake.x.toFixed(1)} ${lake.y.toFixed(1)}) scale(${scale.toFixed(3)})` },
-      dom.supplyLayer
-    );
-    const lakePath = "M-34,-4 C-36,-20 -18,-27 -4,-23 C10,-29 29,-21 32,-6 C37,9 24,22 8,20 C-6,27 -30,20 -34,-4 Z";
-    svgEl("path", { class: "lake-ripple", d: lakePath }, water);
-    svgEl("path", { class: "lake-shape", d: lakePath }, water);
+    // Arrow where the inlet main comes in, pointing into the zone.
+    svgEl("path", {
+      class: "inlet-arrow",
+      d: `M${(lake.x - 6).toFixed(1)},${(lake.y - 9).toFixed(1)} L${(lake.x + 8).toFixed(1)},${lake.y.toFixed(1)} L${(lake.x - 6).toFixed(1)},${(lake.y + 9).toFixed(1)} Z`
+    }, dom.supplyLayer);
     // Zoomed out, the name would cover the meter readings.
     if (scale > 0.8) {
-      // Starts at the lake's left edge, so the longer line stays inside the map.
-      const label = { class: "lake-label", x: (lake.x - 34 * scale).toFixed(1), "text-anchor": "start" };
-      svgEl("text", { ...label, y: (lake.y - 29 * scale - 17).toFixed(1) }, dom.supplyLayer, "Water supply");
-      svgEl("text", { ...label, y: (lake.y - 29 * scale - 6).toFixed(1) }, dom.supplyLayer, "(from Chembarambakkam)");
+      // Below the inlet, where the master meter's reading is not.
+      const label = { class: "lake-label", x: (lake.x - 10).toFixed(1), "text-anchor": "start" };
+      svgEl("text", { ...label, y: (lake.y + 22).toFixed(1) }, dom.supplyLayer, "Inlet main from");
+      svgEl("text", { ...label, y: (lake.y + 34).toFixed(1) }, dom.supplyLayer, "Chembarambakkam (~23 km)");
     }
 
     const meters = [];
@@ -1459,6 +1479,16 @@
     dom.markersLayer.innerHTML = "";
     for (const leak of state.leaks) renderLeakMarkers(leak);
     if (state.kit) renderKitMarkers(pipeById[state.kit.pipeId]);
+    renderLegend();
+  }
+
+  // The legend lists only the symbols that are on the map right now.
+  function renderLegend() {
+    const states = NODES.map((n) => getNodeVisualState(n.id));
+    dom.legendLow.hidden = !states.includes("low");
+    dom.legendSuspect.hidden = !states.includes("suspect");
+    dom.legendKit.hidden = !state.kit;
+    dom.legendReal.hidden = !(state.showTrueSpot && state.leaks.length > 0);
   }
 
   // Beside an upright pipe, above a flat one, unless a sensor or the map edge is in the way.
@@ -1681,6 +1711,53 @@
     return `${formatNumber(lossLph)} litres an hour`;
   }
 
+  // Lowest pressure at either end of the leaking pipe is below the safe level.
+  function contaminationRisk(leak) {
+    const pipe = pipeById[leak.pipeId];
+    const low = (id) => nodeById[id].baseBar - measuredPressureDrop(id);
+    return Math.min(low(pipe.a), low(pipe.b)) < LOW_PRESSURE_BAR;
+  }
+
+  const PRIORITY = { high: "P1 · urgent", medium: "P2 · today", low: "P3 · this week" };
+
+  function createZoneOrder(leak) {
+    if (!leak || !leak.located) return null;
+    const pipe = pipeById[leak.pipeId];
+    const spot = pointOnPipe(pipe, leak.estDistFromA / pipe.lengthM);
+    const id = leak.id;
+    return window.LeakLensOps.createOrder({
+      key: `zone-${id}`,
+      title: `${SEVERITY_PROFILES[leak.severityKey].label} leak, ${pipe.street}`,
+      priority: PRIORITY[leak.severityKey],
+      place: `${pipe.street}, T. Nagar (pipe ${pipe.a}–${pipe.b})`,
+      digText: `Dig ${Math.round(leak.estDistFromA)} m along the pipe from ${pipe.a}`,
+      lat: spot.lat,
+      lng: spot.lng,
+      pipe: `${pipe.material}, ${pipe.ageYears} years old, ${pipe.pastLeaks} past leak${pipe.pastLeaks === 1 ? "" : "s"}`,
+      lossLps: leak.lossLph / 3600,
+      contamination: contaminationRisk(leak),
+      valves: `at ${pipe.a} and ${pipe.b}`,
+      onRepair: () => repairLeakById(id)
+    });
+  }
+
+  function repairLeakById(id) {
+    const leak = state.leaks.find((l) => l.id === id);
+    if (!leak) return;
+    selectLeak(leak);
+    markRepaired();
+  }
+
+  function renderZoneHealth() {
+    const devices = [
+      { id: "M", where: "Zone inlet meter" },
+      ...BRANCHES.map((b) => ({ id: `SUB-${b.id}`, where: `${b.name} meter` })),
+      ...NODES.map((n) => ({ id: n.id, where: n.asset, special: n.id === "N7" ? "low-battery" : n.id === "N9" ? "4g" : undefined }))
+    ];
+    dom.zoneHealthSummary.textContent = window.LeakLensOps.renderHealthTable(dom.zoneHealthTbody, devices, zoneHealthTick);
+  }
+  let zoneHealthTick = 0;
+
   function renderAlertPanel() {
     const isClear = state.leaks.length === 0 && !state.theft;
     dom.alertCardContainer.classList.toggle("hidden", isClear);
@@ -1692,6 +1769,18 @@
     const leak = selectedLeak();
     const isLocated = Boolean(leak && leak.located);
     dom.deployKitBtn.classList.toggle("hidden", !(leak && leak.confirmed && !leak.located));
+    dom.zoneWoBtn.classList.toggle("hidden", !isLocated);
+    dom.zoneFoundRow.classList.toggle("hidden", !isLocated);
+    document.getElementById("zone-without-row").classList.toggle("hidden", !isLocated);
+    const lossLps = leak ? leak.lossLph / 3600 : state.theft ? state.theft.lossLps : 0;
+    dom.zoneSaved.textContent = window.LeakLensOps.savings(lossLps).text;
+    const lowPressure = leak ? contaminationRisk(leak) : false;
+    dom.zoneWarn.classList.toggle("hidden", !lowPressure);
+    dom.zoneWarn.textContent = window.LeakLensOps.CONTAMINATION_NOTE;
+    if (isLocated) {
+      const mins = Math.max(1, (leak.locatedMinutes ?? state.clockMinutes) - leak.startMinutes);
+      dom.zoneFound.textContent = `${mins} min after it started`;
+    }
     dom.gpsRow.classList.toggle("hidden", !isLocated);
     dom.accuracyRow.classList.toggle("hidden", !isLocated || !state.showTrueSpot);
     if (!isLocated) {
@@ -1704,7 +1793,7 @@
       const signals = evaluateSignals(state.theft.branchId);
       dom.alertTitle.textContent = state.theft.branchName;
       dom.metricLocation.textContent = "Possible illegal tap";
-      dom.alertHint.textContent = "Water is missing, but no logger sees a pressure drop, so it is not a burst or a leak in the main.";
+      dom.alertHint.textContent = "Water is missing but pressure is normal, so it is not a leak in the main.";
       dom.metricLoss.textContent = formatLoss(state.theft.lossLps * 3600);
       dom.metricDetected.textContent = state.theft.detectedTime;
       renderStages([
@@ -1727,8 +1816,7 @@
       const count = Math.min(leak.readings, CONFIRM_READINGS);
       dom.alertTitle.textContent = BRANCHES.find((b) => b.id === pipe.branch).name;
       dom.metricLocation.textContent = "Checking…";
-      dom.alertHint.textContent =
-        `Meters and pressure loggers must both look wrong for ${CONFIRM_READINGS} readings in a row: ${count} of ${CONFIRM_READINGS} so far.`;
+      dom.alertHint.textContent = `Meters and pressure must agree ${CONFIRM_READINGS} times in a row: ${count} of ${CONFIRM_READINGS}.`;
       renderStages([
         { status: "active", detail: `Comparing meters: ${count} of ${CONFIRM_READINGS} readings` },
         { status: "todo", detail: "Waits for Stage 1" },
@@ -1743,12 +1831,12 @@
       const kitHere = state.kit && state.kit.pipeId === suspect.pipe.id;
       dom.metricLocation.textContent = `Suspect section: ${suspect.pipe.street}`;
       dom.alertHint.textContent = kitHere
-        ? "The kit is on this pipe but hears no clear leak sound yet. It keeps listening; night is quieter."
-        : `Biggest pressure drop at ${suspect.pipe.a} and ${suspect.pipe.b} (${formatDrop(suspect.drop)} bar). Deploy the portable kit there.`;
+        ? "The kit hears no clear leak sound yet and keeps listening. Night is quieter."
+        : `Pressure dropped most at ${suspect.pipe.a} and ${suspect.pipe.b} (${formatDrop(suspect.drop)} bar).`;
       dom.deployKitBtn.classList.toggle("hidden", Boolean(kitHere));
       renderStages([
         { status: "done", detail: missingText },
-        { status: "done", detail: `${suspect.pipe.street}, between ${suspect.pipe.a} and ${suspect.pipe.b}` },
+        { status: "done", detail: `${suspect.pipe.street} (${suspect.pipe.a}–${suspect.pipe.b})` },
         { status: "active", detail: kitHere ? "Kit is listening" : "Deploy the portable kit" }
       ]);
       return;
@@ -1757,13 +1845,13 @@
     const spot = pointOnPipe(pipe, leak.estDistFromA / pipe.lengthM);
     const distM = Math.round(leak.distFromAnchorEst);
     const dtSec = (Math.abs(leak.deltaMs) / 1000).toFixed(4);
-    const digText = `Dig ${Math.round(leak.estDistFromA)} m from ${pipe.a}`;
+    const digText = `Dig ${Math.round(leak.estDistFromA)} m along the pipe from ${pipe.a}`;
 
     dom.alertTitle.textContent = `${SEVERITY_PROFILES[leak.severityKey].label} leak, ${pipe.street}`;
     dom.metricLocation.textContent = digText;
-    dom.alertHint.textContent =
-      `Found by kit nodes ${leak.anchorNodeId} and ${leak.partnerNodeId} (${leak.spanM} m apart), to within about ${leak.accuracyM} m.`;
+    dom.alertHint.textContent = `Kit nodes ${leak.anchorNodeId} and ${leak.partnerNodeId} heard it, to within about ${leak.accuracyM} m.`;
     dom.metricGps.textContent = `${spot.lat.toFixed(5)}, ${spot.lng.toFixed(5)}`;
+    dom.mapsLink.href = `https://www.google.com/maps/search/?api=1&query=${spot.lat.toFixed(6)},${spot.lng.toFixed(6)}`;
     const offBy = Math.round(Math.abs(leak.estDistFromA - leak.trueDistFromA));
     dom.metricAccuracy.textContent = offBy < 1 ? "Under 1 m" : `${offBy} m`;
     dom.corrFormula.textContent =
@@ -1771,8 +1859,8 @@
       `so ${Math.round(leak.estDistFromA)} m from logger ${pipe.a}`;
     renderStages([
       { status: "done", detail: missingText },
-      { status: "done", detail: `${pipe.street}, between ${pipe.a} and ${pipe.b}` },
-      { status: "done", detail: `${digText}, within about ${leak.accuracyM} m` }
+      { status: "done", detail: `${pipe.street} (${pipe.a}–${pipe.b})` },
+      { status: "done", detail: `Within about ${leak.accuracyM} m` }
     ]);
     renderCorrelationChart(leak.correlation);
   }
@@ -2184,6 +2272,7 @@
   }
 
   function renderAll() {
+    renderZoneHealth();
     renderHeaderAndControls();
     renderNetworkState();
     renderAlertPanel();
@@ -2209,6 +2298,20 @@
   function rebuildMapAndRender() {
     buildNetworkSvg();
     renderNetworkState();
+  }
+
+  // Scale bar, bottom left. One SVG unit is one map pixel at the current zoom.
+  function renderScaleBar() {
+    const layer = dom.scaleLayer;
+    layer.innerHTML = "";
+    const metresPerUnit = (156543.03392 * Math.cos((state.mapCenter.lat * Math.PI) / 180)) / Math.pow(2, state.mapZoom);
+    const metres = [25, 50, 100, 200, 500].find((m) => m / metresPerUnit >= 70) || 500;
+    const w = metres / metresPerUnit;
+    const x = 12;
+    const y = SVG_H - 30;
+    svgEl("rect", { class: "scale-bg", x: x - 6, y: y - 16, width: w + 12, height: 24, rx: 4 }, layer);
+    svgEl("path", { class: "scale-line", d: `M${x},${y - 4} V${y} H${(x + w).toFixed(1)} V${y - 4}` }, layer);
+    svgEl("text", { class: "scale-text", x: x + w / 2, y: y - 5, "text-anchor": "middle" }, layer, `${metres} m`);
   }
 
   dom.severitySelect.addEventListener("change", (e) => {
@@ -2273,6 +2376,10 @@
     if (scenarioMenu.open && !scenarioMenu.contains(e.target)) scenarioMenu.open = false;
   });
   dom.markRepairedBtn.addEventListener("click", markRepaired);
+  dom.zoneWoBtn.addEventListener("click", () => {
+    const o = createZoneOrder(selectedLeak());
+    if (o) window.LeakLensOps.openDialog(o);
+  });
   dom.repairAllBtn.addEventListener("click", repairAll);
   dom.deployKitBtn.addEventListener("click", () => {
     const leak = selectedLeak();
@@ -2358,6 +2465,8 @@
     renderWaterBalancePanel();
     renderNodeSelector();
     renderScoreChart();
+    zoneHealthTick += 1;
+    if (tickCount % 2 === 0) renderZoneHealth();
   }, 1200);
 
   let lastFrame = performance.now();
@@ -2402,4 +2511,43 @@
   seedInitialDemoScenario();
   renderAll();
   requestAnimationFrame(animateWaves);
+
+  // Used by the guided demo (demo.js).
+  window.LeakLensZone = {
+    // Back to the opening scenario: the N2–N5 leak, flagged but not yet located.
+    reset() {
+      state.isDaytime = false;
+      state.clockMinutes = 2 * 60 + 39;
+      state.kit = null;
+      state.theft = null;
+      state.highlightedBranch = null;
+      state.showTrueSpot = true;
+      dom.toggleTruth.checked = true;
+      state.severityKey = "medium";
+      dom.severitySelect.value = "medium";
+      state.selectedNodeId = "N2";
+      seedInitialDemoScenario();
+      selectTab("tab-water");
+      renderAll();
+    },
+    deployKit() {
+      const leak = selectedLeak();
+      if (leak && leak.confirmed && !leak.located) deployKit(suspectPipe(pipeById[leak.pipeId].branch).pipe.id);
+      selectTab("tab-sound");
+    },
+    isRunning: () => state.isRunning,
+    // For the City view: the zone's status and how much water it is losing.
+    summary() {
+      const confirmed = state.leaks.filter((l) => l.confirmed);
+      const checking = state.leaks.length > confirmed.length;
+      const lostLps = state.leaks.reduce((sum, l) => sum + l.lossLph / 3600, 0) + (state.theft ? state.theft.lossLps : 0);
+      const status = confirmed.length || state.theft ? "alert" : checking ? "watch" : "normal";
+      return { status, lostLps };
+    },
+    createOrder: () => createZoneOrder(selectedLeak()),
+    setRunning(on) {
+      state.isRunning = on;
+      renderHeaderAndControls();
+    }
+  };
 })();
