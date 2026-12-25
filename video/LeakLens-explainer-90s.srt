@@ -1,0 +1,99 @@
+1
+00:00:00,576 --> 00:00:04,398
+In this city, many people have to buy water by the lorry.
+
+2
+00:00:04,782 --> 00:00:08,292
+Yet about a third of the water the city treats earns nothing.
+
+3
+00:00:08,292 --> 00:00:10,478
+Some of it leaks away, under the road.
+
+4
+00:00:10,959 --> 00:00:14,427
+The pipe is cracked, but the water soaks into the soil.
+
+5
+00:00:14,427 --> 00:00:16,318
+Nobody on the road can see it.
+
+6
+00:00:16,799 --> 00:00:20,933
+A leak does make a sound, and a sensor on the pipe can hear it.
+
+7
+00:00:21,317 --> 00:00:23,201
+But the sound fades quickly.
+
+8
+00:00:23,201 --> 00:00:27,037
+On a cast iron pipe, it is lost after about forty metres.
+
+9
+00:00:27,518 --> 00:00:31,339
+So LeakLens narrows the search first, in three steps.
+
+10
+00:00:31,820 --> 00:00:32,367
+Step one.
+
+11
+00:00:32,367 --> 00:00:36,073
+The water for these streets comes in through one meter, here.
+
+12
+00:00:36,458 --> 00:00:40,135
+It counts 3.2 litres going in every second.
+
+13
+00:00:40,616 --> 00:00:44,437
+But the meters in the homes add up to only 1.6.
+
+14
+00:00:44,918 --> 00:00:49,893
+When a pipe leaks, the pressure drops, and it drops most at the two ends of that pipe.
+
+15
+00:00:50,373 --> 00:00:52,521
+The biggest drops are here, and here.
+
+16
+00:00:52,521 --> 00:00:54,843
+So the leak is in the pipe between them.
+
+17
+00:00:55,324 --> 00:00:59,698
+So for step three, the crew clamps a few sensors onto that one pipe.
+
+18
+00:01:00,275 --> 00:01:02,437
+Now watch the sound of the leak.
+
+19
+00:01:02,437 --> 00:01:04,937
+It travels along the pipe, both ways.
+
+20
+00:01:05,418 --> 00:01:07,643
+It reaches the nearer sensor first.
+
+21
+00:01:07,643 --> 00:01:11,330
+The other one hears it about a fiftieth of a second later.
+
+22
+00:01:12,099 --> 00:01:14,204
+That delay gives the distance.
+
+23
+00:01:14,204 --> 00:01:17,291
+The leak is 19 metres from the first sensor.
+
+24
+00:01:17,771 --> 00:01:22,586
+Today, LeakLens runs on simulated readings, over real Chennai maps.
+
+25
+00:01:22,586 --> 00:01:24,885
+Next, we test it on a real pipe.
