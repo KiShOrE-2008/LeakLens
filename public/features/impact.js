@@ -29,14 +29,14 @@
 
   function currentLeak() {
     const inc = Zone && Zone.incident();
-    if (inc) return { lossLph: inc.lossLph, minutes: inc.foundMinutes, label: `${inc.title} (located)`, accuracyM: inc.accuracyM };
+    if (inc) return { lossLph: inc.lossLph, label: `${inc.title} (located)`, accuracyM: inc.accuracyM };
     const ctx = Zone && Zone.context();
     const l = ctx && ctx.leaks[0];
     if (l) {
       const pipe = ctx.pipes.find((p) => p.id === l.pipeId);
-      return { lossLph: l.lossLph, minutes: 4, label: `the leak on ${pipe.street} (not located yet, 4 min assumed)`, accuracyM: 1 };
+      return { lossLph: l.lossLph, label: `the leak on ${pipe.street}`, accuracyM: 1 };
     }
-    return { lossLph: 5642, minutes: 4, label: "a medium leak (5,642 litres an hour), as in the T. Nagar demo", accuracyM: 1 };
+    return { lossLph: 5642, label: "a medium leak (5,642 litres an hour), as in the T. Nagar demo", accuracyM: 1 };
   }
 
   function bar(value, max, cls) {
@@ -47,24 +47,28 @@
   function renderCompare() {
     const leak = currentLeak();
     const days = Number(daysSel.value);
-    const withoutMin = days * 24 * 60;
-    const lostWithout = leak.lossLph * (withoutMin / 60);
-    const lostWith = leak.lossLph * (leak.minutes / 60);
-    const ratio = lostWithout / Math.max(1, lostWith);
-    source.textContent = `For ${leak.label}. Water cost ₹${COST_LOW}–${COST_HIGH} per kL.`;
+    const daysWith = values.daysWith; // the same figure as in the calculator below
+    const lostWithout = leak.lossLph * 24 * days;
+    const lostWith = leak.lossLph * 24 * daysWith;
+    const ratio = daysWith > 0 ? days / daysWith : 0;
+    const dayText = (n) => `${num(n, n % 1 ? 1 : 0)} day${n === 1 ? "" : "s"}`;
+    source.textContent =
+      `For ${leak.label}. Water cost ₹${COST_LOW}–${COST_HIGH} per kL. The alert itself comes within minutes; ` +
+      `${dayText(daysWith)} is our estimate for the crew's visit, the dig and the repair (change it in the calculator). ` +
+      "A slow leak with no pressure drop needs 3 more days, because the meters must agree 3 days in a row.";
     const rows = [
       {
-        label: "Time to find it",
-        without: `${days} days`,
-        with: `${leak.minutes} min`,
-        bars: [withoutMin, leak.minutes]
+        label: "Time until it is fixed",
+        without: dayText(days),
+        with: `About ${dayText(daysWith)}`,
+        bars: [days, daysWith]
       },
       {
-        label: "Water lost before it is found",
+        label: "Water lost before it is fixed",
         without: litres(lostWithout),
         with: litres(lostWith),
         bars: [lostWithout, lostWith],
-        note: `${num(Math.round(ratio))}× less`
+        note: ratio > 1 ? `${num(ratio, ratio % 1 ? 1 : 0)}× less` : ""
       },
       {
         label: "Cost of that water",
@@ -75,7 +79,7 @@
       {
         label: "How it is found",
         without: "Residents complain of low pressure; a crew walks the street with a listening stick",
-        with: "Meters, pressure loggers and the kit flag it automatically"
+        with: "Meters and pressure loggers raise the alert; the crew's kit finds the spot"
       },
       {
         label: "Street dug up",
@@ -255,6 +259,7 @@
     const n = Number(e.target.value);
     if (Number.isFinite(n) && e.target.value !== "") values[f] = Math.max(0, n);
     renderCalc();
+    if (f === "daysWith") renderCompare();
   });
   form.addEventListener("submit", (e) => e.preventDefault());
   form.addEventListener("click", (e) => {
@@ -262,6 +267,7 @@
       for (const f of FIELDS) values[f.id] = f.value;
       buildForm();
       renderCalc();
+      renderCompare();
     }
     if (e.target.id === "calc-use-leak") {
       values.leakSize = Math.round(currentLeak().lossLph / 100) * 100;

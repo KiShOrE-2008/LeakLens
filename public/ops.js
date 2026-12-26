@@ -302,7 +302,16 @@
     const open = orders.filter((o) => !o.done);
     const closed = orders.filter((o) => o.done);
     if (open.length === 0) {
-      crewList.append(el("p", "answer-hint", "No open jobs. Create a work order from a located leak or burst."));
+      const empty = el("div", "crew-empty");
+      const send = el("button", "btn btn-primary", "Send the T. Nagar leak as a job");
+      send.type = "button";
+      send.addEventListener("click", sendSampleJob);
+      empty.append(
+        el("strong", "", "No open jobs"),
+        el("p", "answer-hint", "A job arrives here when the control room creates a work order for a leak it has located."),
+        send
+      );
+      crewList.append(empty);
     }
     open.forEach((o) => crewList.append(crewCard(o)));
     closed.forEach((o) => crewDone.append(crewCard(o)));
@@ -314,12 +323,33 @@
     }
   }
 
+  // From an empty phone: locate the street-zone leak (or bring the opening one back) and order the repair.
+  function sendSampleJob() {
+    const Zone = window.LeakLensZone;
+    const send = () => { Zone.deployKit(); return Zone.createOrder(); };
+    if (send()) return;
+    Zone.reset();
+    send();
+  }
+
+  // One wording for speed everywhere: the alert, then our estimate for the crew's visit and repair.
+  const howFast = (alert) => `Alert in ${alert}, fixed in about a day (usually weeks)`;
+
+  // How far a wheel event turned, in notches of a normal mouse: above 0 is zoom in.
+  // Touchpads send many small turns, and some browsers count in lines.
+  function wheelSteps(e) {
+    const px = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1) * (e.ctrlKey ? 6 : 1);
+    return Math.max(-1.5, Math.min(1.5, -px / 110));
+  }
+
   listeners.push(renderCrew);
   renderCrew();
 
   window.LeakLensOps = {
     savings,
     inr,
+    howFast,
+    wheelSteps,
     CONTAMINATION_NOTE,
     CONTAMINATION_SHORT,
     renderHealthTable,

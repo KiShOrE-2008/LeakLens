@@ -34,7 +34,7 @@ Optional: connect an Upstash Redis database to the project from Vercel's Storage
 
 ## Things to try
 
-Click **Guided demo** in the header for a 6-step walkthrough (Next ▸ / Back, or the arrow keys; Esc exits). It sets up each step itself (7 steps, ending on the crew phone) and freezes the clock, so you only have to talk.
+Click **Guided demo** in the header for an 8-step walkthrough (Next ▸ / Back, or the arrow keys; Esc exits). It sets up each step itself (step 7 shows the leak underground in 3D, step 8 the crew phone) and freezes the clock, so you only have to talk.
 
 To explore on your own, the page opens on **City**: a real map of western Chennai with a 22.7 km trunk main from Chembarambakkam to T. Nagar (route assumed along main roads) and the city's street zones. Use the switch in the header for **Street zone (T. Nagar)** and **Crew phone**.
 
@@ -97,7 +97,7 @@ The tests allow for real sources of error: each pipe carries sound up to 5% fast
 
 ## What is real and what is simulated
 
-- **Real:** the streets, buildings and parks, and the calculations (water balance, pressure-drop and wave timing, cross-correlation, distance, confidence, and signing and checking packets).
+- **Real:** the streets, buildings and parks, and the calculations (water balance, pressure-drop and wave timing, cross-correlation, distance, and signing and checking packets).
 - **Simulated:** the pipe network, meters, loggers, kit, sound recordings, pressure and flow readings, and leaks. The route of the main is assumed along real main roads, its pumping schedule is an example, zones other than T. Nagar carry sample numbers, and savings use ₹15–50 per kL (estimate).
 - **Not built yet:** the ESP32 loggers and kit nodes, and the LoRa radio link.
 
@@ -113,6 +113,7 @@ public/index.html      Dashboard page
 public/app.js          Street zone: simulation, detection and drawing
 public/trunk.js        City view (main, zones, charts) and the view switch
 public/demo.js         Guided demo
+public/features/water-lost.js  Live count of water lost, on the City start panel
 public/ops.js          Savings, device health, work orders and the crew phone view
 public/city-data.js    Saved main roads, lakes and suburb names of western Chennai
 public/map-data.js     Saved street map and pipe routes

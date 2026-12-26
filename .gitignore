@@ -2,3 +2,6 @@
 node_modules
 .env*
 .playwright-mcp/
+
+# Raw map downloads (public/mains-data.js holds the small part the app uses)
+map/

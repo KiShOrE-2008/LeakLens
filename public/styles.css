@@ -1684,14 +1684,24 @@ body[data-demo="on"] .view-switch {
   overflow: hidden;
 }
 #trunk-svg { display: block; width: 100%; height: auto; margin: 0; }
-.city-water { fill: #b9d9ea; stroke: #8fc0da; stroke-width: 0.6; }
+#trunk-svg { user-select: none; }
+#trunk-svg.is-zoomed { cursor: grab; touch-action: none; }
+#trunk-svg.is-panning { cursor: grabbing; }
+.city-water { fill: #b9d9ea; stroke: #8fc0da; stroke-width: calc(0.6px / var(--zoom, 1)); }
 .city-road { fill: none; stroke-linecap: round; stroke-linejoin: round; }
-.city-primary { stroke: #cfd6d9; stroke-width: 1.2; }
-.city-trunk { stroke: #b4bec2; stroke-width: 1.9; }
-.city-motorway { stroke: #9eaab0; stroke-width: 2.6; }
+.city-primary { stroke: #cfd6d9; stroke-width: calc(1.2px / var(--zoom, 1)); }
+.city-trunk { stroke: #b4bec2; stroke-width: calc(1.9px / var(--zoom, 1)); }
+.city-motorway { stroke: #9eaab0; stroke-width: calc(2.6px / var(--zoom, 1)); }
 .city-place { font-size: 10px; fill: #6d7d84; font-style: italic; }
 .city-main-casing { fill: none; stroke: #fff; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; }
 .city-main { fill: none; stroke: var(--water); stroke-width: 4; stroke-linecap: round; stroke-linejoin: round; }
+.city-flow { fill: none; stroke: #bfe3f5; stroke-width: 1.6; stroke-linecap: round; stroke-dasharray: 5 13; animation: city-flow 1.6s linear infinite; pointer-events: none; }
+@keyframes city-flow { to { stroke-dashoffset: -18; } }
+.city-wave { pointer-events: none; }
+.city-wave-box { fill: #fff; fill-opacity: 0.95; stroke: #ff7a4d; }
+.city-wave path { fill: none; stroke: #ff7a4d; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.city-wave circle { fill: #ff7a4d; stroke: #fff; stroke-width: 2; }
+@media (prefers-reduced-motion: reduce) { .city-flow { animation: none; } }
 #trunk-svg.is-empty .city-main { stroke: #a9c7d8; stroke-dasharray: 8 5; }
 .city-section { fill: none; stroke: var(--leak); stroke-width: 8; stroke-opacity: 0.35; stroke-linecap: round; stroke-linejoin: round; }
 .trunk-logger { cursor: pointer; }
@@ -1731,6 +1741,7 @@ body[data-demo="on"] .view-switch {
 
 #trunk-wo-btn, #zone-wo-btn { margin-left: 0; }
 .answer .btn-primary + .btn-primary { margin-top: 8px; }
+.answer .card-actions .btn-primary { margin-top: 0; }
 
 /* Work order dialog */
 .wo-dialog {
@@ -1753,9 +1764,49 @@ body[data-demo="on"] .view-switch {
 }
 
 /* Crew phone view */
-.crew-view { display: flex; justify-content: center; padding: 8px 0 24px; }
+.crew-view { display: flex; flex-wrap: wrap; justify-content: center; gap: 24px 64px; padding: 8px 0 24px; }
+.crew-about { flex: 0 1 440px; padding-top: 24px; }
+.crew-about h2 { margin-bottom: 6px; font-size: 1.4rem; }
+.crew-empty { display: grid; gap: 8px; padding: 16px; margin-bottom: 12px; border: 1px dashed var(--line); border-radius: 10px; }
+/* Numbered steps, used on the City start panel and beside the crew phone. */
+.intro-steps { display: grid; gap: 10px; margin: 12px 0; padding: 0; list-style: none; counter-reset: step; }
+.intro-steps li { position: relative; padding-left: 38px; counter-increment: step; }
+.intro-steps li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  top: 1px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e6f1f7;
+  color: var(--water);
+  font-weight: 700;
+  line-height: 26px;
+  text-align: center;
+}
+.intro-steps strong { display: block; }
+/* Water lost from the T. Nagar leak while this page is open (features/water-lost.js) */
+.lost { display: flex; align-items: center; gap: 16px; margin-top: 18px; padding: 12px 16px; border-radius: 10px; background: #f1f8fc; }
+.lost p { margin: 0; }
+.lost-pot { flex: none; width: 56px; height: 60px; }
+.lost-pot-line { fill: none; stroke: var(--ink); stroke-width: 2.5; stroke-linejoin: round; }
+#lost-level { fill: var(--water); transform-origin: 0 60px; }
+.lost-big strong { font-size: 1.7rem; line-height: 1.2; letter-spacing: -0.01em; }
+.lost-big span, .lost-text { color: var(--muted); }
+.lost-text { font-size: 0.88rem; }
+@media (min-width: 1400px) and (min-height: 760px) and (max-height: 829px) { .lost { display: none; } }
+.intro .intro-go { padding: 10px 22px; font-size: 1.05rem; }
+@media (min-width: 1400px) and (min-height: 760px) and (max-height: 900px) {
+  .intro h3 { display: none; }
+  .intro-steps { gap: 4px; margin: 4px 0 8px; font-size: 0.82rem; }
+  .intro-steps strong { display: inline; }
+  .intro-steps li { min-height: 28px; }
+  .intro .intro-go { padding: 6px 16px; font-size: 0.95rem; }
+}
 .phone {
   width: min(400px, 100%);
+  align-self: flex-start;
   min-height: 640px;
   padding: 14px 16px 20px;
   border: 10px solid var(--ink);
@@ -1802,7 +1853,9 @@ body[data-demo="on"] .view-switch {
     font-size: 0.8rem;
   }
   .map-stage .map-foot { top: 10px; }
-  .city-stage .map-foot { bottom: 10px; }
+  /* Low and wide, so it stays under the zone names. */
+  .city-stage .map-foot { bottom: 10px; max-width: 700px; }
+  .city-stage .zoom { top: 12px; bottom: auto; z-index: 3; }
   .map-foot .legend { margin: 0; gap: 2px 12px; font-size: 0.8rem; }
   .map-foot .map-help { margin: 0 0 4px; font-size: 0.8rem; }
   .map-foot .note { margin: 4px 0 0; font-size: 0.72rem; }
@@ -1902,7 +1955,7 @@ body[data-demo="on"] .view-switch {
 
   /* Map too narrow for the toolbar and legend side by side: the legend goes to the bottom,
      between the scale bar and the zoom buttons. */
-  @container (max-width: 1160px) {
+  @container (max-width: 1500px) {
     .map-stage .map-foot {
       top: auto;
       bottom: 10px;
@@ -1913,9 +1966,18 @@ body[data-demo="on"] .view-switch {
   @container (max-width: 800px) {
     .map-stage .map-foot { bottom: 30px; }
   }
+  /* City map: the lowest zone (Velachery) sits about 72% across. On a small map the legend
+     goes to its left, after the map credit; on a very wide one, narrow and to its right. */
+  @container (max-width: 900px) {
+    .city-stage .map-foot { left: 200px; right: auto; max-width: 265px; }
+    .city-stage .map-foot .note { display: none; }
+  }
+  @container (min-width: 1501px) {
+    .city-stage .map-foot { max-width: 400px; }
+  }
 
   /* City view: compact intro and timeline above the map. */
-  #view-main .lead { margin-bottom: 6px; }
+  #view-main .lead { max-width: none; margin-bottom: 6px; }
   #view-main .supply { margin-bottom: 8px; }
   #view-main .supply .note { margin-top: 2px; }
 
@@ -2281,6 +2343,8 @@ details.menu[open] .menu-list { animation: ll-k-drop 0.22s var(--ll-ease); trans
 .impact-view { display: grid; gap: 28px; padding: 4px 0 32px; }
 .impact-view section { min-width: 0; }
 .impact-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 10px; }
+.impact-compare .impact-head { display: block; }
+.impact-compare .impact-head .note { max-width: 130ch; margin-top: 4px; }
 .impact-head h2 { font-size: clamp(1.3rem, 1.6vw, 1.7rem); letter-spacing: -0.01em; }
 .impact-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
 
@@ -2400,4 +2464,139 @@ html.control-room .demo-caption { font-size: 1.2rem; }
 @media (min-width: 1400px) and (min-height: 760px) {
   #view-impact { height: 100%; overflow-y: auto; padding-right: 6px; }
   .demo-bar.is-auto { position: relative; left: auto; bottom: auto; }
+}
+
+/* ---- 3D underground view of the street zone (features/zone-3d.js) ---- */
+.zone-3d {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  border-radius: 8px;
+  background: linear-gradient(#dfeaf0, #f4f6f5);
+}
+.zone-3d canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+/* The 2D map keeps its size underneath, but only the 3D tools show. */
+.map-stage.is-3d #network-svg { visibility: hidden; }
+.map-stage.is-3d .map-tools > :not(.switch, .only-3d, .in-3d-too, #zone-3d-status),
+.map-stage.is-3d .map-foot,
+.map-stage:not(.is-3d) .only-3d { display: none; }
+#zone-3d-status:empty { display: none; }
+.label-3d {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  white-space: nowrap;
+  pointer-events: none;
+  background: rgba(255, 255, 255, 0.88);
+  color: var(--ink);
+}
+.label-3d.is-node { background: var(--ink); color: #fff; font-weight: 600; }
+.label-3d.is-node.is-low { background: #9a5b00; }
+.label-3d.is-node.is-suspect, .label-3d.is-found { background: var(--leak); color: #fff; }
+.label-3d.is-meter { border: 2px solid var(--ok); background: #fff; }
+.label-3d.is-meter.is-missing { border-color: #d08a1d; }
+.label-3d.is-meter.is-theft { border-color: var(--leak); }
+.label-3d.is-kit { background: #f2a900; color: var(--ink); font-weight: 600; }
+.label-3d.is-found { font-size: 0.88rem; font-weight: 600; }
+.label-3d.is-real { background: #fff; color: var(--leak); font-weight: 600; }
+.label-3d.is-main { background: #6a3fa0; color: #fff; }
+.legend-3d { padding: 6px 10px; background: rgba(255, 255, 255, 0.94); }
+@media (min-width: 900px) {
+  .map-stage.is-3d .zoom, .map-stage.is-3d .map-credit { z-index: 2; }
+  .legend-3d {
+    position: absolute;
+    right: 10px;
+    top: 10px;
+    z-index: 2;
+    max-width: 330px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(20, 37, 46, 0.15);
+  }
+}
+/* Narrow screens: tools above, then the 3D view, then its legend. */
+@media (max-width: 899px) {
+  .map-stage.is-3d #network-svg { display: none; }
+  .zone-3d { position: relative; height: min(420px, 60vh); }
+  .legend-3d { padding-bottom: 28px; }
+}
+/* Mid-size screens: the map is small, so the legend goes under it like the 2D one. */
+@media (min-width: 900px) and (max-width: 1399px), (min-width: 900px) and (max-height: 759px) {
+  .legend-3d { top: calc(100% + 6px); left: 0; right: auto; max-width: none; padding: 0; background: none; box-shadow: none; }
+  .legend-3d .legend { display: flex; }
+}
+.legend-3d .legend { display: grid; gap: 2px; margin: 0; font-size: 0.8rem; }
+.legend-3d .note { margin: 4px 0 0; font-size: 0.72rem; }
+.key-line { flex: none; width: 18px; height: 5px; border-radius: 3px; }
+.key-ball { border: 0; background: var(--water); }
+.key-ball.is-low { background: #d08a1d; }
+.key-ball.is-suspect { background: var(--leak); }
+.key-ball.is-meter { background: var(--ok); border-radius: 3px; }
+.key-street-pipe { background: #0b7fc0; }
+.key-real-main { background: #6a3fa0; }
+.key-house-pipe { height: 2px; background: #1899c4; }
+/* No room beside the toolbar: the 3D legend goes to the bottom left, without its long note. */
+@media (min-width: 1400px) and (min-height: 760px) {
+  @container (max-width: 1130px) {
+    .legend-3d { top: auto; right: auto; bottom: 34px; left: 10px; }
+    .legend-3d .note:not(:last-child) { display: none; }
+  }
+}
+
+/* The 3D story (features/story-3d.js) */
+.story-card { padding: 10px 14px; background: #fff; }
+.story-card[hidden] { display: none; }
+.story-card p { margin: 0; }
+.story-head { font-size: 1.1rem; }
+.story-head span { margin-right: 6px; color: var(--water); font-weight: 700; }
+#story-caption { margin-top: 2px; line-height: 1.45; }
+.story-sums { display: grid; gap: 2px; margin: 8px 0 0; padding: 0; list-style: none; }
+.story-sums[hidden] { display: none; }
+.story-sums li { visibility: hidden; opacity: 0; transition: opacity 0.4s; }
+.story-sums li.is-shown { visibility: visible; opacity: 1; }
+.story-sums .is-answer { color: var(--leak); font-weight: 700; }
+.story-foot { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 8px; }
+.story-foot .note { flex: 1 1 110px; margin: 0; font-size: 0.72rem; }
+.label-3d.is-hearing { background: #f2a900; color: var(--ink); font-size: 0.88rem; font-weight: 600; }
+.label-3d.is-fixed { background: var(--ok); color: #fff; font-size: 0.88rem; font-weight: 600; }
+.label-3d.is-dry { font-size: 0.88rem; font-weight: 600; }
+/* While it plays, the story sets the scene, so the controls that would change it step aside. */
+body[data-story="on"] :is(.legend-3d, #story-btn, .in-3d-too, .clock, .view-switch, #demo-btn, #control-room-btn, #deploy-kit-btn, .actions) { display: none !important; }
+@media (min-width: 900px) {
+  .story-card {
+    position: absolute;
+    z-index: 3;
+    left: 10px;
+    right: 10px;
+    bottom: 32px;
+    max-width: 760px;
+    margin: 0 auto;
+    border-radius: 8px;
+    box-shadow: 0 2px 12px rgba(20, 37, 46, 0.2);
+  }
+  body[data-story="on"] .map-stage.is-3d .zoom { top: 12px; bottom: auto; }
+  /* The sum goes beside the words, which keeps the card low and the map in view. */
+  .story-card:has(.story-sums:not([hidden])) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 0 20px;
+    max-width: 960px;
+  }
+  .story-card:has(.story-sums:not([hidden])) .story-foot { grid-column: 1; align-self: end; }
+  .story-card .story-sums:not([hidden]) { grid-column: 2; grid-row: 1 / 3; align-content: center; margin: 0; }
+}
+@media (min-width: 900px) and (max-width: 1399px), (min-width: 900px) and (max-height: 759px) {
+  .story-card { padding: 8px 12px; font-size: 0.88rem; }
+  .story-head { font-size: 1rem; }
+  .story-foot { margin-top: 6px; }
+}
+@media (prefers-reduced-motion: reduce) { .story-sums li { transition: none; } }
+/* On a phone, the picture, the words and the Next button fit one screen. */
+@media (max-width: 899px) {
+  body[data-story="on"] .zone-3d { height: min(340px, 42vh); }
+  .story-foot .note { flex-basis: 100%; }
 }

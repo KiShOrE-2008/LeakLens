@@ -45,6 +45,12 @@
       caption: "The kit is clamped along North Usman Rd and finds the leak to within about a metre, with the water and money saved by fixing it."
     },
     {
+      view: "zone",
+      in3d: true,
+      run: () => { Zone.reset(); Zone.deployKit(); },
+      caption: "The same leak underground. Its sound runs both ways along the pipe and reaches the nearer kit node first. That tiny gap in time gives the dig spot, 80 m from N2."
+    },
+    {
       view: "crew",
       run: () => { Zone.reset(); Zone.deployKit(); Ops.clearOrders(); Zone.createOrder(); },
       caption: "One click makes a work order. It reaches the crew's phone with a Google Maps link, valves to close, a safety check and a photo of the repair."
@@ -70,11 +76,34 @@
     autoTimer = setTimeout(() => show(index < STEPS.length - 1 ? index + 1 : 0), autoMs);
   }
 
+  // The 3D step. The 3D code loads on first use, so its button is pressed until the view is
+  // open. If the device cannot show 3D, the button is disabled and the step stays on the 2D map.
+  const btn2d = document.getElementById("map-2d-btn");
+  const btn3d = document.getElementById("map-3d-btn");
+  let timer3d = null;
+  function show3d(on) {
+    clearTimeout(timer3d);
+    const View = window.LeakLens3D;
+    if (!View || !btn3d) return;
+    if (!on) {
+      if (!View.isOpen()) return;
+      View.play(null);
+      btn2d.click();
+      return;
+    }
+    if (btn3d.disabled) return;
+    if (!View.isOpen()) btn3d.click();
+    if (!View.isOpen()) { timer3d = setTimeout(() => show3d(true), 150); return; }
+    View.play({ pipe: "N2-N5", up: 15, turn: 66, distance: 235, y: -10, sound: Zone.incident(), digAtSec: 5 });
+  }
+
   function show(i) {
     index = i;
     const step = STEPS[i];
+    if (!step.in3d) show3d(false);
     Main.setView(step.view);
     step.run();
+    if (step.in3d) show3d(true);
     // Keep the zone frozen even though reset() re-renders it.
     Zone.setRunning(false);
     stepText.textContent = `Step ${i + 1} of ${STEPS.length}`;
@@ -100,6 +129,7 @@
 
   function exit() {
     clearTimeout(autoTimer);
+    show3d(false);
     autoMs = 0;
     bar.classList.remove("is-auto", "is-ticking");
     delete document.body.dataset.demo;

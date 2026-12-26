@@ -78,9 +78,14 @@
               <li><i class="key key-zone-watch"></i>Watch</li>
               <li><i class="key key-zone-alert"></i>Alert</li>
             </ul>
-            <p class="note">Main roads and lakes are real (OpenStreetMap). The route of the main is assumed along main roads; the real CMWSSB route is not public. Click T. Nagar to open its street view.</p>
+            <p class="note">Roads and lakes are real. The main's route is assumed, because the real one is not public. Click T. Nagar for its streets. Scroll to zoom.</p>
           </div>
           <svg id="trunk-svg" viewBox="0 0 760 406" role="img" aria-label="Map of western Chennai with the trunk main, its pressure loggers and flow meters, and the city's street zones"></svg>
+          <div class="zoom">
+            <button type="button" id="city-zoom-in" aria-label="Zoom in">+</button>
+            <button type="button" id="city-zoom-out" aria-label="Zoom out">−</button>
+            <button type="button" id="city-zoom-reset">Reset</button>
+          </div>
           <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
         </div></div>
 
@@ -99,7 +104,7 @@
         <dl class="facts">
           <div><dt>Missing (M1 − M2)</dt><dd id="trunk-gap"></dd></div>
           <div id="trunk-saved-row" class="hidden"><dt>Saved by fixing</dt><dd id="trunk-saved"></dd></div>
-          <div id="trunk-found-row" class="hidden"><dt>Found in</dt><dd id="trunk-found"></dd></div>
+          <div id="trunk-found-row" class="hidden"><dt>How fast</dt><dd id="trunk-found"></dd></div>
           <div id="trunk-real-row" class="hidden"><dt>Distance from real spot</dt><dd id="trunk-real"></dd></div>
         </dl>
         <p class="warn-note hidden" id="trunk-warn"></p>
@@ -116,7 +121,7 @@
       </section>
       <section class="details" aria-label="Details on the main">
         <div class="tabs" id="main-tabs" role="tablist">
-          <button type="button" role="tab" data-tab="burst" id="mtab-burst" aria-controls="mpanel-burst" aria-selected="true">Burst</button>
+          <button type="button" role="tab" data-tab="burst" id="mtab-burst" aria-controls="mpanel-burst" aria-selected="true">How it works</button>
           <button type="button" role="tab" data-tab="history" id="mtab-history" aria-controls="mpanel-history" aria-selected="false" tabindex="-1">Logger history</button>
           <button type="button" role="tab" data-tab="trend" id="mtab-trend" aria-controls="mpanel-trend" aria-selected="false" tabindex="-1">14-day trend</button>
           <button type="button" role="tab" data-tab="zones" id="mtab-zones" aria-controls="mpanel-zones" aria-selected="false" tabindex="-1">Zones</button>
@@ -124,7 +129,29 @@
         </div>
 
         <div role="tabpanel" id="mpanel-burst" aria-labelledby="mtab-burst">
-          <p class="answer-hint" id="main-burst-empty">Simulate a burst to see the flagged section and the pressure trace.</p>
+          <div class="intro" id="main-burst-empty">
+            <h3>Three steps from "water is missing" to "dig here"</h3>
+            <ol class="intro-steps">
+              <li><strong>Is water missing?</strong> Flow meters compare the water going in with the water coming out.</li>
+              <li><strong>Which section?</strong> A leak lowers the pressure around it. The two loggers that feel it most mark the section.</li>
+              <li><strong>Exactly where?</strong> A crew clamps a portable kit to that section only. It listens for the leak and gives the spot to dig.</li>
+            </ol>
+            <div class="actions intro-actions">
+              <button type="button" class="btn btn-primary intro-go" id="intro-demo-btn">See how it finds a leak</button>
+              <button type="button" class="btn" id="intro-zone-btn">Open the T. Nagar streets</button>
+            </div>
+            <div class="lost" id="lost" hidden>
+              <svg class="lost-pot" viewBox="0 0 60 64" aria-hidden="true">
+                <clipPath id="lost-pot-shape"><path d="M20 4h20v5c0 3-3 4-3 7 0 4 17 8 17 24 0 13-10 20-24 20S6 53 6 40c0-16 17-20 17-24 0-3-3-4-3-7z" /></clipPath>
+                <g clip-path="url(#lost-pot-shape)"><rect id="lost-level" x="0" y="4" width="60" height="56" /></g>
+                <path class="lost-pot-line" d="M20 4h20v5c0 3-3 4-3 7 0 4 17 8 17 24 0 13-10 20-24 20S6 53 6 40c0-16 17-20 17-24 0-3-3-4-3-7z" />
+              </svg>
+              <div>
+                <p class="lost-big"><strong id="lost-litres"></strong> <span id="lost-pots"></span></p>
+                <p class="lost-text" id="lost-text"></p>
+              </div>
+            </div>
+          </div>
           <div id="trunk-section-wrap" hidden>
             <h3 id="trunk-section-heading"></h3>
             <svg id="trunk-section-svg" viewBox="0 0 760 120" role="img" aria-label="The flagged section, zoomed in"></svg>
@@ -183,6 +210,16 @@
         </div>
         <p class="note">Phone view for repair crews. Photos stay in this browser tab; nothing is uploaded.</p>
       </div>
+      <section class="crew-about" aria-label="What the crew gets">
+        <h2>What the repair crew gets</h2>
+        <p class="answer-hint">Once a leak is located, the crew gets one job on a phone, with everything needed for the repair.</p>
+        <ol class="intro-steps">
+          <li><strong>Where to dig.</strong> The spot along the pipe, with a Google Maps link to it.</li>
+          <li><strong>What to close.</strong> The valves on either side, so only that stretch loses supply.</li>
+          <li><strong>What to check.</strong> A safety list, and a flush-and-test step if dirty water may have got in.</li>
+          <li><strong>Proof.</strong> A photo of the repair. Marking it done closes the job and clears the leak from the map.</li>
+        </ol>
+      </section>
     </div>
 
     <div class="only-impact impact-view" id="view-impact">
@@ -191,7 +228,7 @@
           <h2 id="compare-heading">Without LeakLens vs with LeakLens</h2>
           <p class="note" id="compare-source"></p>
         </div>
-        <label class="impact-inline">Today a leak like this is usually found after
+        <label class="impact-inline">Today a leak like this is usually found and fixed after
           <select id="compare-days">
             <option value="7">1 week</option>
             <option value="21" selected>3 weeks</option>
@@ -224,6 +261,13 @@
       <section aria-label="Pipe map">
         <div class="map-box"><div class="map-stage" id="map-stage">
           <div class="tools map-tools">
+            <div class="switch" role="group" aria-label="Map type">
+              <button type="button" id="map-2d-btn" aria-pressed="true">2D</button>
+              <button type="button" id="map-3d-btn" aria-pressed="false">3D underground</button>
+            </div>
+            <span class="note" id="zone-3d-status" role="status"></span>
+            <button type="button" class="btn btn-primary only-3d" id="story-btn">Show how it works</button>
+            <label class="check only-3d"><input type="checkbox" id="zone-3d-buildings" checked /> Show buildings</label>
             <label>Leak size
               <select id="severity-select">
                 <option value="low">Small</option>
@@ -261,7 +305,7 @@
                 <ul class="report-list" id="report-list"></ul>
               </form>
             </details>
-            <label class="check"><input type="checkbox" id="toggle-truth" checked /> Show real leak spot</label>
+            <label class="check in-3d-too"><input type="checkbox" id="toggle-truth" checked /> Show real leak spot</label>
           </div>
           <svg id="network-svg" viewBox="0 0 760 460" role="img" aria-label="Map of the water pipes in T. Nagar with 9 pressure loggers">
             <g id="street-layer"></g>
@@ -274,9 +318,37 @@
             <g id="reports-layer"></g>
             <g id="scale-layer"></g>
           </svg>
+          <div class="zone-3d" id="zone-3d" hidden></div>
+          <div class="story-card" id="story-card" role="region" aria-label="How a leak is found, in 6 scenes" hidden>
+            <div class="story-words" aria-live="polite">
+              <p class="story-head"><span id="story-step"></span> <strong id="story-title"></strong></p>
+              <p id="story-caption"></p>
+            </div>
+            <ol class="story-sums" id="story-sums" hidden></ol>
+            <div class="story-foot">
+              <span class="note">Simulated. The pipe, leak and pit are drawn bigger and deeper than real.</span>
+              <button type="button" class="btn" id="story-exit">Exit</button>
+              <button type="button" class="btn" id="story-back">◂ Back</button>
+              <button type="button" class="btn btn-primary" id="story-next">Next ▸</button>
+            </div>
+          </div>
+          <div class="legend-3d only-3d">
+            <ul class="legend">
+              <li><i class="key-line key-street-pipe"></i>Street pipes (simulated)</li>
+              <li><i class="key-line key-house-pipe"></i>House connections (assumed)</li>
+              <li><i class="key-line key-real-main"></i>Metrowater main (approximate, public map data)</li>
+              <li><i class="key key-ball"></i>Pressure logger</li>
+              <li><i class="key key-ball is-low"></i>Pressure low</li>
+              <li><i class="key key-ball is-suspect"></i>Ends of suspect section</li>
+              <li><i class="key key-ball is-meter"></i>Flow meter</li>
+              <li><i class="key key-kit"></i>Kit node (listens)</li>
+            </ul>
+            <p class="note">Streets and building outlines are real. Building heights are assumed, and pipes and leaks are drawn deeper and bigger than they really are.</p>
+            <p class="note">Drag to turn. Scroll or pinch to zoom.</p>
+          </div>
           <a class="map-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap contributors</a>
           <div class="map-foot">
-          <p class="map-help" id="map-hover-readout">Click any pipe to add a leak.</p>
+          <p class="map-help" id="map-hover-readout">Click any pipe to add a leak. Scroll to zoom.</p>
           <ul class="legend">
             <li><i class="key key-node"></i>Pressure logger</li>
             <li id="legend-low"><i class="key key-raised"></i>Pressure low</li>
@@ -315,7 +387,7 @@
           <dl class="facts">
             <div><dt>Water lost</dt><dd id="metric-loss"></dd></div>
             <div id="zone-saved-row"><dt>Saved by fixing</dt><dd id="zone-saved"></dd></div>
-            <div id="zone-found-row" class="hidden"><dt>Found in</dt><dd id="zone-found"></dd></div>
+            <div id="zone-found-row" class="hidden"><dt>How fast</dt><dd id="zone-found"></dd></div>
             <div id="gps-row"><dt>Dig spot</dt><dd><span id="metric-gps"></span> · <a id="maps-link" href="#" target="_blank" rel="noopener">Maps</a></dd></div>
             <div id="accuracy-row"><dt>Distance from real spot</dt><dd id="metric-accuracy"></dd></div>
           </dl>
@@ -328,7 +400,7 @@
           </div>
 
           <details class="how">
-            <summary>How we know: confidence <span id="confidence-pct"></span></summary>
+            <summary>How we know: <span id="confidence-pct"></span></summary>
             <ul class="signals" id="signal-list"></ul>
             <p class="note">Found at <span id="metric-detected"></span>. The formula and correlation chart are in the "How it was found" tab.</p>
           </details>
@@ -474,16 +546,20 @@
   <footer>Prototype for FutureX 2026, Chennai Institute of Technology. The streets are real. The pipes, sensors and readings are simulated, and the water source is not drawn to scale. The zone is treated as 24x7 supply (like the T. Nagar pilot), so the kit can listen at night; in alternate-day areas the loggers and the kit work only while the pipe is full.</footer>
 
   <script src="map-data.js" defer></script>
+  <script src="mains-data.js" defer></script>
   <script src="city-data.js" defer></script>
   <script src="ops.js" defer></script>
   <script src="app.js" defer></script>
   <script src="trunk.js" defer></script>
   <script src="demo.js" defer></script>
+  <script src="features/water-lost.js" defer></script>
   <script src="features/listen.js" defer></script>
   <script src="features/impact.js" defer></script>
   <script src="features/resident-reports.js" defer></script>
   <script src="features/incident-report.js" defer></script>
   <script src="features/control-room.js" defer></script>
+  <script src="features/zone-3d.js" defer></script>
+  <script src="features/story-3d.js" defer></script>
   <script src="motion.js" defer></script>
 </body>
 </html>

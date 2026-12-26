@@ -335,6 +335,8 @@
       estM: loggers[a] + fromA, kit: null
     };
     selectMainTab("burst");
+    resetCityMap(); // so the burst is in view
+    startWave(event);
     render();
   }
 
@@ -404,9 +406,141 @@
     }
     viewH = Math.max(300, Math.min(CITY.height, h));
     const ys = [...ROUTE.map((p) => p.y), ...ZONES.map((z) => cityXY(z.lat, z.lng).y)];
-    const centre = (Math.min(...ys) + Math.max(...ys)) / 2;
+    let centre = (Math.min(...ys) + Math.max(...ys)) / 2;
+    // The toolbar and legend lie over the map, so centre in the space left between them.
+    // On a small map the legend is beside the zones instead (styles.css), so nothing to clear.
+    if (h !== 406 && box.clientWidth > 900) {
+      const covered = (sel) => box.querySelector(sel).offsetHeight;
+      centre += ((covered(".map-foot") - covered(".map-tools")) / 2) * (CITY.width / box.clientWidth);
+    }
     viewY = Math.max(0, Math.min(CITY.height - viewH, Math.round(centre - viewH / 2)));
     dom.svg.setAttribute("viewBox", `0 ${viewY} ${CITY.width} ${viewH}`);
+  }
+
+  // ---- The pressure wave of a burst, shown in slow motion on the map ----
+  // It leaves the burst both ways along the main; the two loggers it reaches first light up.
+  const FLOW_CYCLE_MS = 1600; // same as the .city-flow animation in styles.css
+  const WAVE_SLOWDOWN = 4;
+  const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let wave = null;
+
+  function startWave(ev) {
+    if (wave) wave.g.remove();
+    wave = null;
+    if (calm.matches || document.body.dataset.view !== "main") return;
+    wave = { ev, t0: performance.now(), sec: 0, g: document.createElementNS("http://www.w3.org/2000/svg", "g") };
+    requestAnimationFrame(waveFrame);
+  }
+  const waveReached = (arrivalSec) => !wave || wave.sec >= arrivalSec;
+
+  function routePart(from, to) {
+    const pts = [pointAt(from), ...ROUTE.filter((p) => p.m > from && p.m < to), pointAt(to)].map(onMap);
+    return pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+  }
+
+  function waveFrame() {
+    if (!wave) return;
+    const { ev, g } = wave;
+    const last = Math.max(ev.arrivalA, ev.arrivalB);
+    const end = last + 0.8; // seconds of real time
+    const before = wave.sec;
+    wave.sec = (performance.now() - wave.t0) / 1000 / WAVE_SLOWDOWN;
+    // Over, cleared, or the kit has already been sent.
+    if (event !== ev || ev.kit || wave.sec > end) {
+      g.remove();
+      wave = null;
+      drawMain();
+      return;
+    }
+    // A logger lights up as the wave gets there.
+    if ([ev.arrivalA, ev.arrivalB].some((t) => before < t && wave.sec >= t)) drawMain();
+    const from = Math.max(0, ev.atM - WAVE_MPS * wave.sec);
+    const to = Math.min(LENGTH_M, ev.atM + WAVE_MPS * wave.sec);
+    g.replaceChildren();
+    g.setAttribute("class", "city-wave");
+    g.setAttribute("opacity", Math.min(1, (end - wave.sec) / 0.3).toFixed(2));
+    svgEl(g, "path", { d: routePart(from, to) });
+    for (const m of [from, to]) {
+      const p = onMap(pointAt(m));
+      svgEl(g, "circle", { cx: p.x, cy: p.y, r: 6 });
+    }
+    // One caption box under the burst, kept inside the map.
+    const [first, second] = ev.arrivalA < ev.arrivalB ? [ev.a, ev.b] : [ev.b, ev.a];
+    let felt = "It runs both ways along the main";
+    if (wave.sec >= last) felt = `${loggerName(first)} felt it first, ${loggerName(second)} ${Math.abs(ev.dt).toFixed(2)} s later`;
+    else if (wave.sec >= Math.min(ev.arrivalA, ev.arrivalB)) felt = `${loggerName(first)} feels it first`;
+    const at = onMap(pointAt(ev.atM));
+    const x = Math.max(112, Math.min(CITY.width - 112, at.x));
+    svgEl(g, "rect", { class: "city-wave-box", x: x - 104, y: at.y + 18, width: 208, height: 38, rx: 5 });
+    svgEl(g, "text", { class: "trunk-label", x, y: at.y + 33, "text-anchor": "middle" }, `Pressure wave, ${WAVE_SLOWDOWN}× slower than real`);
+    svgEl(g, "text", { class: "trunk-label", x, y: at.y + 49, "text-anchor": "middle" }, felt);
+    if (!g.isConnected) dom.svg.appendChild(g);
+    requestAnimationFrame(waveFrame);
+  }
+
+  // ---- Zoom and drag on the city map ----
+  // k is the zoom (1 = the home view); x and y shift the map, in the units of the SVG view.
+  const MAX_CITY_ZOOM = 4; // closer than this there are no more roads to show
+  const cityMap = { k: 1, x: 0, y: 0 };
+  const onMap = (p) => ({ x: p.x * cityMap.k + cityMap.x, y: p.y * cityMap.k + cityMap.y });
+
+  // Never past the edges of the saved map.
+  function keepCityInside() {
+    cityMap.x = Math.min(0, Math.max(CITY.width * (1 - cityMap.k), cityMap.x));
+    cityMap.y = Math.min(viewY, Math.max(viewY + viewH - CITY.height * cityMap.k, cityMap.y));
+  }
+
+  function setCityMap(k, x, y) {
+    cityMap.k = Math.max(1, Math.min(MAX_CITY_ZOOM, k));
+    cityMap.x = x;
+    cityMap.y = y;
+    keepCityInside();
+    dom.svg.classList.toggle("is-zoomed", cityMap.k > 1);
+    if (!cityDrawQueued) {
+      cityDrawQueued = true;
+      requestAnimationFrame(() => { cityDrawQueued = false; drawMain(); });
+    }
+  }
+  let cityDrawQueued = false;
+  const resetCityMap = () => setCityMap(1, 0, 0);
+
+  // Zoom by a factor, keeping the point at (px, py) in the SVG view where it is.
+  function zoomCity(factor, px = CITY.width / 2, py = viewY + viewH / 2) {
+    const k = Math.max(1, Math.min(MAX_CITY_ZOOM, cityMap.k * factor));
+    if (k === 1) return resetCityMap();
+    const f = k / cityMap.k;
+    setCityMap(k, px - (px - cityMap.x) * f, py - (py - cityMap.y) * f);
+  }
+
+  function setUpCityMap() {
+    const svg = dom.svg;
+    const unitsPerPx = () => CITY.width / Math.max(1, svg.getBoundingClientRect().width);
+    // Fully zoomed out or in, the wheel scrolls the page as usual.
+    svg.addEventListener("wheel", (e) => {
+      const steps = window.LeakLensOps.wheelSteps(e);
+      if (!steps || (steps < 0 ? cityMap.k <= 1 : cityMap.k >= MAX_CITY_ZOOM)) return;
+      e.preventDefault();
+      const rect = svg.getBoundingClientRect();
+      zoomCity(Math.pow(1.25, steps), (e.clientX - rect.left) * unitsPerPx(), viewY + (e.clientY - rect.top) * unitsPerPx());
+    }, { passive: false });
+
+    let drag = null;
+    svg.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0 || cityMap.k === 1 || e.target.closest(".trunk-logger, .city-zone.is-live")) return;
+      drag = { x: e.clientX, y: e.clientY, mapX: cityMap.x, mapY: cityMap.y };
+      svg.classList.add("is-panning");
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!drag) return;
+      setCityMap(cityMap.k, drag.mapX + (e.clientX - drag.x) * unitsPerPx(), drag.mapY + (e.clientY - drag.y) * unitsPerPx());
+    });
+    for (const end of ["pointerup", "pointercancel"]) {
+      window.addEventListener(end, () => { drag = null; svg.classList.remove("is-panning"); });
+    }
+
+    document.getElementById("city-zoom-in").addEventListener("click", () => zoomCity(1.5));
+    document.getElementById("city-zoom-out").addEventListener("click", () => zoomCity(1 / 1.5));
+    document.getElementById("city-zoom-reset").addEventListener("click", resetCityMap);
   }
 
   // The city map: real main roads and lakes, the assumed route of the main, its meters and
@@ -414,36 +548,41 @@
   function drawMain() {
     const svg = dom.svg;
     fitCityView();
+    keepCityInside(); // the box may have changed shape
     const st = supplyState(minutes);
     const burst = event && event.kind === "burst" ? event : null;
     const listening = st.kind === "full";
     svg.innerHTML = "";
     svg.classList.toggle("is-empty", st.kind === "empty");
 
-    for (const w of CITY.water) svgEl(svg, "path", { class: "city-water", d: w.d });
-    for (const cls of ["primary", "trunk", "motorway"]) svgEl(svg, "path", { class: `city-road city-${cls}`, d: CITY.roads[cls] });
+    // Roads and lakes are scaled as drawn (--zoom keeps their lines from getting too thick).
+    // Everything else is placed point by point, so names and dots stay the same size.
+    const ground = svgEl(svg, "g", { transform: `translate(${cityMap.x.toFixed(1)} ${cityMap.y.toFixed(1)}) scale(${cityMap.k.toFixed(4)})`, style: `--zoom:${Math.pow(cityMap.k, 0.7).toFixed(4)}` });
+    for (const w of CITY.water) svgEl(ground, "path", { class: "city-water", d: w.d });
+    for (const cls of ["primary", "trunk", "motorway"]) svgEl(ground, "path", { class: `city-road city-${cls}`, d: CITY.roads[cls] });
     const zoneNames = new Set(ZONES.map((z) => z.name));
     for (const l of CITY.labels) {
       if (zoneNames.has(l.name)) continue;
-      const p = cityXY(l.lat, l.lng);
+      const p = onMap(cityXY(l.lat, l.lng));
       svgEl(svg, "text", { class: "city-place", x: p.x, y: p.y, "text-anchor": "middle" }, l.name);
     }
 
-    const routeD = ROUTE.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("");
+    const routeD = routePart(0, LENGTH_M);
     svgEl(svg, "path", { class: "city-main-casing", d: routeD });
     svgEl(svg, "path", { class: "city-main", d: routeD });
+    // Moving dashes for the flow. The map is redrawn often, so each redraw picks up mid-cycle.
+    if (st.kind !== "empty") {
+      svgEl(svg, "path", { class: "city-flow", d: routeD, style: `animation-delay:-${Math.round(performance.now() % FLOW_CYCLE_MS)}ms` });
+    }
 
     if (burst) {
-      const from = loggers[burst.a];
-      const to = loggers[burst.b];
-      const pts = [pointAt(from), ...ROUTE.filter((p) => p.m > from && p.m < to), pointAt(to)];
-      svgEl(svg, "path", { class: "city-section", d: pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)} ${p.y.toFixed(1)}`).join("") });
+      svgEl(svg, "path", { class: "city-section", d: routePart(loggers[burst.a], loggers[burst.b]) });
     }
 
     // Street zones, coloured by status.
     const tn = zoneSummary();
     for (const z of ZONES) {
-      const p = cityXY(z.lat, z.lng);
+      const p = onMap(cityXY(z.lat, z.lng));
       const status = z.live ? tn.status : zoneStatus(z.nrw);
       const g = svgEl(svg, "g", { class: `city-zone is-${status}${z.live ? " is-live" : ""}`, tabindex: z.live ? "0" : "-1" });
       svgEl(g, "title", {}, z.live ? "T. Nagar zone: open the street view" : `${z.name}: sample data`);
@@ -460,24 +599,26 @@
     // Meters at both ends, then the loggers.
     // Labels: M1 below and right of the plant; M2 below and left, clear of the T. Nagar zone.
     [["M1", 0, "Chembarambakkam plant", 10, 22, "start"], ["M2", LENGTH_M, "T. Nagar inlet", -6, 26, "end"]].forEach(([id, m, where, dx, dy, anchor]) => {
-      const p = pointAt(m);
+      const p = onMap(pointAt(m));
       svgEl(svg, "rect", { class: "trunk-meter", x: p.x - 7, y: p.y - 7, width: 14, height: 14, rx: 3 });
       svgEl(svg, "text", { class: "trunk-label", x: p.x + dx, y: p.y + dy, "text-anchor": anchor }, `${id} · ${where}`);
     });
     loggers.forEach((m, i) => {
-      const p = pointAt(m);
-      const hit = burst && (i === burst.a || i === burst.b);
+      const p = onMap(pointAt(m));
+      const hit = burst && ((i === burst.a && waveReached(burst.arrivalA)) || (i === burst.b && waveReached(burst.arrivalB)));
       const cls = ["trunk-logger", hit ? "is-hit" : listening ? "" : "is-asleep", i === selectedLogger ? "is-selected" : ""].join(" ").trim();
       const c = svgEl(svg, "circle", { class: cls, cx: p.x, cy: p.y, r: 5, tabindex: "0", role: "button", "aria-label": `Logger ${loggerName(i)}, km ${km(m)}` });
       svgEl(c, "title", {}, `${loggerName(i)}, km ${km(m)}: click for its pressure history`);
+      // Close up there is room for the logger names.
+      if (cityMap.k >= 2.5) svgEl(svg, "text", { class: "trunk-label", x: p.x, y: p.y - 10, "text-anchor": "middle" }, loggerName(i));
       const pick = () => { selectedLogger = i; selectMainTab("history"); render(); };
       c.addEventListener("click", pick);
       c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
     });
 
     if (burst) {
-      const real = pointAt(burst.atM);
-      const est = pointAt(burst.kit ? burst.kit.spotM : burst.estM);
+      const real = onMap(pointAt(burst.atM));
+      const est = onMap(pointAt(burst.kit ? burst.kit.spotM : burst.estM));
       svgEl(svg, "circle", { class: "trunk-real", cx: real.x, cy: real.y, r: 10 });
       svgEl(svg, "circle", { class: "trunk-est", cx: est.x, cy: est.y, r: 5 });
     }
@@ -486,11 +627,13 @@
     const p0 = pointAt(LENGTH_M / 2);
     const metresPerUnit = haversine(p0, { lat: p0.lat, lng: p0.lng + 0.01 }) /
       (cityXY(p0.lat, p0.lng + 0.01).x - cityXY(p0.lat, p0.lng).x);
-    const w = 5000 / metresPerUnit;
+    // The longest round length that still fits, so home shows 5 km.
+    const metres = [5000, 2000, 1000, 500].find((m) => (m * cityMap.k) / metresPerUnit <= 145) || 500;
+    const w = (metres * cityMap.k) / metresPerUnit;
     const y = viewY + viewH - 14;
     svgEl(svg, "rect", { class: "scale-bg", x: 6, y: y - 16, width: w + 12, height: 24, rx: 4 });
     svgEl(svg, "path", { class: "scale-line", d: `M12,${y - 4} V${y} H${(12 + w).toFixed(1)} V${y - 4}` });
-    svgEl(svg, "text", { class: "scale-text", x: 12 + w / 2, y: y - 5, "text-anchor": "middle" }, "5 km");
+    svgEl(svg, "text", { class: "scale-text", x: 12 + w / 2, y: y - 5, "text-anchor": "middle" }, metres >= 1000 ? `${metres / 1000} km` : `${metres} m`);
   }
 
   // The flagged section, zoomed in: the Stage 2 estimate band, then the kit and its answer.
@@ -963,9 +1106,20 @@
     const gap = NORMAL_GAP_LPS + lossLps;
     dom.m1.textContent = `${fmt(FLOW_LPS)} L/s`;
     dom.m2.textContent = `${fmt(FLOW_LPS - gap)} L/s`;
-    dom.gap.textContent = `${fmt(gap)} L/s`;
+    dom.gap.textContent = gap <= allowedLps ? `${fmt(gap)} L/s, within meter error (${fmt(allowedLps)})` : `${fmt(gap)} L/s`;
     dom.allowed.textContent = `${fmt(allowedLps)} L/s`;
     return gap;
+  }
+
+  // Nothing wrong on the main. The street zones past its end can still have leaks, so say so.
+  function renderNormal(st) {
+    const names = ZONES.filter((z) => (z.live ? zoneSummary().status : zoneStatus(z.nrw)) === "alert").map((z) => z.name);
+    let headline = st.kind === "filling" ? "Main is filling" : "Main is normal";
+    if (names.length) headline += `, ${names.length} street zone${names.length === 1 ? " is" : "s are"} losing water`;
+    const wait = st.kind === "filling" ? `Loggers start listening at ${hhmm(st.steadyAt)}. ` : "";
+    const hint = `${wait}${names.length ? `In red on the map: ${names.join(" and ")}. The leaks there are in the small street pipes, not in this main.` : "No leaks in the main or the street zones."}`;
+    if (dom.headline.textContent !== headline) dom.headline.textContent = headline;
+    if (dom.hint.textContent !== hint) dom.hint.textContent = hint;
   }
 
   function renderPanel() {
@@ -1003,12 +1157,9 @@
         ]);
         return;
       }
-      dom.headline.textContent = st.kind === "filling" ? "Main is filling" : "Main is normal";
-      dom.hint.textContent = st.kind === "filling"
-        ? `Loggers start listening at ${hhmm(st.steadyAt)}.`
-        : "Simulate a burst or a slow leak.";
+      renderNormal(st);
       renderStages([
-        { status: "todo", detail: "Meters balanced" },
+        { status: "todo", detail: "Meters agree" },
         { status: "todo", detail: st.kind === "full" ? `${loggers.length} loggers listening` : "Waiting for steady pressure" },
         { status: "todo", detail: "Kit waits for a flagged section" }
       ]);
@@ -1060,7 +1211,7 @@
     dom.warn.classList.remove("hidden");
     dom.warn.textContent = window.LeakLensOps.CONTAMINATION_SHORT;
     dom.foundRow.classList.remove("hidden");
-    dom.found.textContent = ev.kit ? "< 1 s + 1 kit visit (usually weeks)" : "< 1 s (usually weeks)";
+    dom.found.textContent = window.LeakLensOps.howFast("under a minute");
 
     if (!ev.kit) {
       dom.headline.textContent = `Suspect section: L${ev.a + 1}–L${ev.b + 1}`;
@@ -1086,14 +1237,21 @@
   }
 
   function render() {
+    // First, because its height decides how much room the map has.
+    dom.lead.textContent =
+      "Leaks under the road can run for weeks before anyone notices. LeakLens finds them and tells the crew where to dig, to within about a metre. " +
+      `Here, 2 flow meters and ${loggers.length} pressure loggers watch the ${km(LENGTH_M)} km main to T. Nagar.`;
     renderSupply();
     drawMain();
     drawSection();
     renderPanel();
     drawTabCharts();
-    dom.lead.textContent =
-      `2 flow meters and ${loggers.length} pressure loggers watch the whole ${km(LENGTH_M)} km main from Chembarambakkam to T. Nagar. ` +
-      "The portable kit goes only to the section they flag.";
+  }
+
+  // The zone's status changes in the other view, so the "main is normal" text follows it.
+  function refreshNormal() {
+    const st = supplyState(minutes);
+    if (!event && st.kind !== "empty") renderNormal(st);
   }
 
   // T. Nagar's status and the device "last report" times change, so refresh them now and then.
@@ -1101,6 +1259,7 @@
     healthTick += 1;
     if (document.body.dataset.view !== "main") return;
     drawMain();
+    refreshNormal();
     if (mainTab === "zones") renderZones();
     if (mainTab === "health") renderHealth();
   }, 2500);
@@ -1109,6 +1268,8 @@
   dom.burstBtn.addEventListener("click", () => simulateBurst());
   dom.seepBtn.addEventListener("click", simulateSlowLeak);
   dom.clearBtn.addEventListener("click", clearEvent);
+  document.getElementById("intro-demo-btn").addEventListener("click", () => window.LeakLensDemo.start());
+  document.getElementById("intro-zone-btn").addEventListener("click", () => setView("zone"));
   dom.kitBtn.addEventListener("click", deployKit);
   dom.woBtn.addEventListener("click", () => {
     const o = createMainOrder();
@@ -1164,10 +1325,12 @@
     resizeRaf = requestAnimationFrame(() => {
       resizeRaf = null;
       drawMain();
+      refreshNormal();
       drawTabCharts();
     });
   });
 
+  setUpCityMap();
   buildSupplyTrack();
   render();
 
@@ -1176,6 +1339,7 @@
     setView,
     setTime(min) {
       setPlaying(false);
+      resetCityMap();
       minutes = min;
       dom.timeInput.value = String(min);
       event = null;

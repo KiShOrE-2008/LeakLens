@@ -257,7 +257,7 @@ Other features:
 ### 10.1b Operations features (both views)
 
 - **Saved by fixing:** water lost per day and its cost at ₹15–50 per kL (estimate), for example "135 kL a day, about ₹2,000–₹6,800 a day".
-- **Found in / Without LeakLens:** how long detection took, against "usually weeks, when water surfaces or a road caves in".
+- **How fast:** how soon the alert came, plus about a day (our estimate) for the crew's visit and repair, against "usually weeks".
 - **Contamination warning:** shown on every burst, and in the street zone when pressure near the leak falls below 2.2 bar: flush and test water quality before restoring supply.
 - **Create work order:** a printable slip with priority (P1–P3 by leak size), place, dig distance along the pipe, GPS with a Google Maps link, pipe details, loss, the valves to close and the crew steps.
 - **Crew phone view:** open jobs with a Navigate button, a step checklist, a repair photo (kept in the browser only) and **Mark repaired**, which also clears the leak on the dashboard.
@@ -273,7 +273,7 @@ Other features:
 Other features:
 - **Map colours:** orange ring = pressure low; red = ends of the suspect section; yellow squares = kit nodes. The legend lists only symbols currently on the map.
 - **Real distances:** pipe lengths follow the OpenStreetMap streets (checked to within 1–2 m). The map has a scale bar, distances are stated "along the pipe", and each dig spot has an "Open in Google Maps" link. The inlet main is drawn as an arrow at the map edge (Chembarambakkam is about 19 km away in a straight line), not as a nearby lake.
-- **One result card:** stage tracker, a one-line answer, and a "How we know" drawer with the confidence checks.
+- **One result card:** stage tracker, a one-line answer, and a "How we know" drawer that lists which of the four checks agree.
 - **Confidence score in stage order:** missing water (25%), night flow (15%), pressure drop (20%), leak sound from the kit (40%).
 - **Tabs:** Water meters, Pressure loggers (pressure over time against the normal level and the 0.1 bar alert line), How it was located, and Records (signed event log and pipe risk table).
 - **Pipe material matters:** each pipe has its own sound speed and hearing range (ductile iron 1,250 m/s / 99 m; cast iron 1,200 m/s / 38 m; HDPE/PVC 400 m/s / 16 m). Kit spacing follows it: about 158 m, 61 m and 26 m.
@@ -308,7 +308,8 @@ Click **Guided demo** in the header. It walks through these steps with a caption
 4. **Filling surge:** the time moves into the filling window and a burst is "Surge ignored": no false alarm.
 5. **Street zone (T. Nagar):** "Branch B is missing water and pressure is down at N2 and N5."
 6. **Kit in the street:** "Dig 80 m along the pipe from N2", with water and money saved.
-7. **Crew phone:** the work order arrives with a Google Maps link, valves to close, a safety check and a repair photo.
+7. **Underground in 3D:** the leak's sound runs both ways along the pipe and reaches the nearer kit node first. If the device cannot show 3D, this step stays on the 2D map.
+8. **Crew phone:** the work order arrives with a Google Maps link, valves to close, a safety check and a repair photo.
 
 If there is time after the guided demo, show **Simulate slow leak** with the **14-day trend** tab (the 3-day rule), and click a plastic pipe in the street zone to show the kit nodes going closer together.
 

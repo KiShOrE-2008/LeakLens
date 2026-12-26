@@ -115,10 +115,12 @@
   const pipeById = Object.fromEntries(PIPES.map((p) => [p.id, p]));
 
   // Real pipes do not carry sound at exactly the textbook speed for their material. It depends
-  // on diameter and wall too, so each simulated pipe is up to 5% faster or slower.
+  // on diameter and wall too, so each simulated pipe is up to 5% faster or slower. Each pipe
+  // keeps its own fixed value, so the same leak gives the same dig spot every time.
   const SOUND_SPEED_SPREAD = 0.05;
+  const fixedShare = (i) => { const s = Math.sin((i + 1) * 12.9898 + 156.466) * 43758.5453; return s - Math.floor(s); };
   const trueSoundSpeed = Object.fromEntries(
-    PIPES.map((p) => [p.id, MATERIAL[p.material].speed * (1 + (Math.random() * 2 - 1) * SOUND_SPEED_SPREAD)])
+    PIPES.map((p, i) => [p.id, MATERIAL[p.material].speed * (1 + (fixedShare(i) * 2 - 1) * SOUND_SPEED_SPREAD)])
   );
 
   const state = {
@@ -255,6 +257,13 @@
     const sinLat = Math.sin((lat * Math.PI) / 180);
     const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
     return { x, y };
+  }
+
+  // The other way round: the place at a world position.
+  function worldLatLng(x, y, zoom) {
+    const scale = 256 * Math.pow(2, zoom);
+    const n = Math.PI - (2 * Math.PI * y) / scale;
+    return { lat: (180 / Math.PI) * Math.atan(Math.sinh(n)), lng: (x / scale) * 360 - 180 };
   }
 
   function projectLatLng(lat, lng) {
@@ -505,6 +514,7 @@
       severityKey: "medium",
       detectedTime: "02:16",
       startMinutes: 2 * 60 + 10,
+      alertMinutes: 2 * 60 + 16,
       readings: CONFIRM_READINGS,
       confirmed: true,
       located: false
@@ -637,7 +647,7 @@
     const leak = locateWithKit();
     if (!leak) return false;
     leak.detectedTime = nowStr;
-    leak.locatedMinutes = state.clockMinutes;
+    leak.alertMinutes ??= state.clockMinutes;
     const pipe = pipeById[leak.pipeId];
     addLogEntry(
       nowStr,
@@ -807,28 +817,24 @@
         {
           stage: 1,
           label: "Missing water",
-          weight: 25,
           active: branch.overAllowance,
           detail: `${branch.missing.toFixed(1)} L/s`
         },
         {
           stage: 1,
           label: "Night flow",
-          weight: 15,
           active: nightOnly && excess > METER_ALLOWANCE_LPS,
           detail: nightOnly ? `${excess >= 0 ? "+" : "−"}${Math.abs(excess).toFixed(1)} L/s` : "night only"
         },
         {
           stage: 2,
           label: "Pressure drop",
-          weight: 20,
           active: drop > PRESSURE_DROP_MIN_BAR,
           detail: `${formatDrop(drop)} bar`
         },
         {
           stage: 3,
           label: "Leak sound (kit)",
-          weight: 40,
           active: heard,
           detail: heard ? `${Math.round(leak.correlation.peak * 100)}% match` : state.kit ? "listening" : "kit not deployed"
         }
@@ -908,6 +914,7 @@
       leak.readings = bothWrong ? leak.readings + 1 : 0;
       if (leak.readings < CONFIRM_READINGS) continue;
       leak.confirmed = true;
+      leak.alertMinutes = state.clockMinutes;
       leak.detectedTime = nowStr;
       addLogEntry(nowStr, `Stage 1: Branch ${branchId} is missing water`, "alert", { device: `SUB-${branchId}` });
       const suspect = suspectPipe(branchId);
@@ -1072,8 +1079,26 @@
   // the supply drawing are kept clear, and streets with a pipe are named beside it.
   function placeStreetLabels(origin, scale) {
     streetLabels.innerHTML = "";
-    const taken = [];
-    const block = (x, y, r) => taken.push({ x: x - origin.x, y: y - origin.y, r });
+    // Taken spots, sorted into squares wider than any two radii together, so a name is
+    // only compared with the spots around it.
+    const CELL = 34;
+    const taken = new Map();
+    const cell = (v) => Math.floor(v / CELL);
+    const take = (s) => {
+      const key = `${cell(s.x)},${cell(s.y)}`;
+      if (!taken.has(key)) taken.set(key, []);
+      taken.get(key).push(s);
+    };
+    const isTaken = (s) => {
+      for (let i = -1; i <= 1; i++) {
+        for (let j = -1; j <= 1; j++) {
+          const near = taken.get(`${cell(s.x) + i},${cell(s.y) + j}`);
+          if (near && near.some((t) => Math.hypot(s.x - t.x, s.y - t.y) < s.r + t.r)) return true;
+        }
+      }
+      return false;
+    };
+    const block = (x, y, r) => take({ x: x - origin.x, y: y - origin.y, r });
     for (const node of NODES) block(node.x, node.y, 17);
     for (const pipe of PIPES) {
       const steps = Math.ceil(pipe.points[pipe.points.length - 1].along / 8);
@@ -1101,10 +1126,10 @@
       for (let d = -half; d <= half; d += 6) {
         spots.push({ x: x + d * Math.cos(rad), y: y + d * Math.sin(rad), r: 6 });
       }
-      const isBlocked = spots.some((s) => taken.some((t) => Math.hypot(s.x - t.x, s.y - t.y) < s.r + t.r));
+      const isBlocked = spots.some(isTaken);
       const isRepeat = placed.some((p) => p.name === name && Math.hypot(p.x - x, p.y - y) < gap);
       if (isBlocked || isRepeat) return;
-      taken.push(...spots);
+      spots.forEach(take);
       placed.push({ name, x, y });
       svgEl("text", {
         class: cls,
@@ -1155,7 +1180,7 @@
       });
 
       hitLine.addEventListener("mouseleave", () => {
-        dom.mapHoverReadout.textContent = "Click any pipe to add a leak.";
+        dom.mapHoverReadout.textContent = "Click any pipe to add a leak. Scroll to zoom.";
       });
 
       hitLine.addEventListener("click", (evt) => {
@@ -1300,7 +1325,6 @@
         key: "master",
         name: "Master meter",
         sub: "Zone 4 inlet",
-        baseMax: 40,
         flow: wb.masterInlet,
         homes: wb.homeMeters,
         missing: wb.missing,
@@ -1310,7 +1334,6 @@
         key: r.id,
         name: `Branch ${r.id} meter`,
         sub: r.name.split(", ")[1],
-        baseMax: 25,
         flow: r.subMeter,
         homes: r.homeMeters,
         missing: r.missing,
@@ -1349,6 +1372,11 @@
     const large = (to - from) * GAUGE.sweep > 180 ? 1 : 0;
     return `M${gaugePoint(from, GAUGE.r)} A${GAUGE.r},${GAUGE.r} 0 ${large} 1 ${gaugePoint(to, GAUGE.r)}`;
   }
+
+  // The smallest scale that leaves some room above the flow, so the needle sits mid-dial
+  // both at night (a few L/s) and in the day.
+  const GAUGE_SCALES = [5, 10, 20, 30, 40, 50, 75, 100, 150, 200];
+  const gaugeMax = (flow) => GAUGE_SCALES.find((s) => s >= flow * 1.25) || Math.ceil((flow * 1.25) / 50) * 50;
 
   const gauges = new Map();
 
@@ -1394,7 +1422,7 @@
     for (const m of flowMeters()) {
       if (!gauges.has(m.key)) gauges.set(m.key, createGauge(m));
       const g = gauges.get(m.key);
-      const max = Math.max(m.baseMax, Math.ceil((m.flow * 1.1) / 10) * 10);
+      const max = gaugeMax(m.flow);
       const flowFrac = m.flow / max;
       const homesFrac = m.homes / max;
 
@@ -1648,8 +1676,7 @@
   }
 
   function renderConfidence(signals) {
-    const total = signals.reduce((acc, s) => acc + (s.active ? s.weight : 0), 0);
-    dom.confidencePct.textContent = `${total}%`;
+    dom.confidencePct.textContent = `${signals.filter((s) => s.active).length} of ${signals.length} checks agree`;
 
     dom.signalList.innerHTML = "";
     for (const sig of signals) {
@@ -1768,6 +1795,11 @@
   }
   let zoneHealthTick = 0;
 
+  // From the start of the leak to the Stage 1 and 2 alert. The crew visit comes on top.
+  function alertMinutes(leak) {
+    return Math.max(1, (leak.alertMinutes ?? state.clockMinutes) - leak.startMinutes);
+  }
+
   function renderAlertPanel() {
     const isClear = state.leaks.length === 0 && !state.theft;
     dom.alertCardContainer.classList.toggle("hidden", isClear);
@@ -1786,10 +1818,7 @@
     const lowPressure = leak ? contaminationRisk(leak) : false;
     dom.zoneWarn.classList.toggle("hidden", !lowPressure);
     dom.zoneWarn.textContent = window.LeakLensOps.CONTAMINATION_SHORT;
-    if (isLocated) {
-      const mins = Math.max(1, (leak.locatedMinutes ?? state.clockMinutes) - leak.startMinutes);
-      dom.zoneFound.textContent = `${mins} min (usually weeks)`;
-    }
+    if (isLocated) dom.zoneFound.textContent = window.LeakLensOps.howFast(`${alertMinutes(leak)} min`);
     dom.gpsRow.classList.toggle("hidden", !isLocated);
     dom.accuracyRow.classList.toggle("hidden", !isLocated || !state.showTrueSpot);
     if (!isLocated) {
@@ -2507,11 +2536,40 @@
     moveMapTo(state.mapCenter);
   });
 
-  dom.zoomResetBtn.addEventListener("click", () => {
+  function resetMapView() {
     state.mapCenter = { lat: DEFAULT_MAP_CENTER.lat, lng: DEFAULT_MAP_CENTER.lng };
     state.mapZoom = DEFAULT_MAP_CENTER.zoom;
     rebuildMapAndRender();
-  });
+  }
+  dom.zoomResetBtn.addEventListener("click", resetMapView);
+
+  // Mouse wheel: zoom in or out, keeping the place under the pointer where it is.
+  // At the closest or furthest zoom the wheel scrolls the page as usual.
+  let wheelZoom = null; // { zoom, x, y }, waiting for the next frame
+  dom.networkSvg.addEventListener("wheel", (e) => {
+    const from = wheelZoom ? wheelZoom.zoom : state.mapZoom;
+    const zoom = clamp(from + window.LeakLensOps.wheelSteps(e) * 0.3, MIN_MAP_ZOOM, MAX_MAP_ZOOM);
+    if (zoom === from) return;
+    e.preventDefault();
+    if (dragStart) return;
+    if (!wheelZoom) requestAnimationFrame(applyWheelZoom);
+    wheelZoom = { zoom, x: e.clientX, y: e.clientY };
+  }, { passive: false });
+
+  function applyWheelZoom() {
+    const { zoom, x, y } = wheelZoom;
+    wheelZoom = null;
+    const rect = dom.networkSvg.getBoundingClientRect();
+    if (!rect.width) return;
+    // The pointer's distance from the middle of the map, in map pixels.
+    const dx = ((x - rect.left) / rect.width - 0.5) * SVG_W;
+    const dy = ((y - rect.top) / rect.height - 0.5) * SVG_H;
+    const before = worldXY(state.mapCenter.lat, state.mapCenter.lng, state.mapZoom);
+    const place = worldLatLng(before.x + dx, before.y + dy, state.mapZoom);
+    const after = worldXY(place.lat, place.lng, zoom);
+    state.mapZoom = zoom;
+    moveMapTo(worldLatLng(after.x - dx, after.y - dy, zoom));
+  }
 
   let dragStart = null;
   dom.mapStage.addEventListener("pointerdown", (e) => {
@@ -2533,13 +2591,7 @@
     const dx = (e.clientX - dragStart.x) * scaleX;
     const dy = (e.clientY - dragStart.y) * scaleY;
     const c = worldXY(dragStart.center.lat, dragStart.center.lng, state.mapZoom);
-    const worldScale = 256 * Math.pow(2, state.mapZoom);
-    const newWX = c.x - dx;
-    const newWY = c.y - dy;
-    const lng = (newWX / worldScale) * 360 - 180;
-    const n = Math.PI - (2 * Math.PI * newWY) / worldScale;
-    const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
-    moveMapTo({ lat, lng });
+    moveMapTo(worldLatLng(c.x - dx, c.y - dy, state.mapZoom));
   });
 
   window.addEventListener("pointerup", () => {
@@ -2628,9 +2680,31 @@
       state.severityKey = "medium";
       dom.severitySelect.value = "medium";
       state.selectedNodeId = "N2";
+      resetMapView();
       seedInitialDemoScenario();
       selectTab("tab-water");
       renderAll();
+    },
+    // For the 3D story: "normal" (no leak), "leak" (started, not confirmed yet),
+    // "flagged" (Stages 1 and 2 done, as reset) or "located" (the kit has found it).
+    setStage(stage, tabId) {
+      this.reset();
+      if (stage === "located") this.deployKit();
+      if (stage === "normal" || stage === "leak") {
+        const leak = state.leaks[0];
+        initBaselines();
+        state.logs = [];
+        addLogEntry("02:10", "2 branch meters and 9 pressure loggers online", "info");
+        if (stage === "normal") {
+          state.leaks = [];
+          selectLeak(null);
+        } else {
+          Object.assign(leak, { confirmed: false, readings: 0, detectedTime: null });
+          addLogEntry("02:10", "Leak started on pipe N2–N5 (simulation)", "sim");
+        }
+        renderAll();
+      }
+      if (tabId) selectTab(tabId);
     },
     deployKit() {
       const leak = selectedLeak();
@@ -2665,6 +2739,30 @@
         }))
       };
     },
+    // For the 3D view (features/zone-3d.js): what never changes, and what the map shows now.
+    network: () => ({
+      supply: SUPPLY,
+      pipes: PIPES.map((p) => ({ id: p.id, a: p.a, b: p.b, branch: p.branch, lengthM: p.lengthM }))
+    }),
+    mapState: () => ({
+      running: state.isRunning,
+      nodes: NODES.map((n) => ({ id: n.id, look: getNodeVisualState(n.id), dropText: formatDrop(measuredPressureDrop(n.id)) })),
+      meters: flowMeters().map((m) => ({ key: m.key, flow: m.flow, missing: m.missing, level: m.level })),
+      kit: state.kit && {
+        pipeId: state.kit.pipeId,
+        shares: state.kit.positions.map((m) => m / pipeById[state.kit.pipeId].lengthM)
+      },
+      leaks: state.leaks.map((l) => {
+        const pipe = pipeById[l.pipeId];
+        return {
+          pipeId: l.pipeId,
+          severity: l.severityKey,
+          realShare: state.showTrueSpot ? l.trueDistFromA / pipe.lengthM : null,
+          foundShare: l.located ? l.estDistFromA / pipe.lengthM : null,
+          foundText: l.located ? `${Math.round(l.estDistFromA)} m from ${pipe.a}` : ""
+        };
+      })
+    }),
     // Screen position on the zone map a share of the way along a pipe.
     pointOn(pipeId, frac) {
       const pipe = pipeById[pipeId];
@@ -2702,7 +2800,7 @@
         lossLph: leak.lossLph,
         startedAt: formatTime(leak.startMinutes),
         detectedAt: leak.detectedTime,
-        foundMinutes: Math.max(1, (leak.locatedMinutes ?? state.clockMinutes) - leak.startMinutes),
+        alertMinutes: alertMinutes(leak),
         lowPressure: contaminationRisk(leak),
         anchorNodeId: leak.anchorNodeId,
         partnerNodeId: leak.partnerNodeId,
@@ -2715,8 +2813,7 @@
         corrPeak: leak.correlation.peak,
         anchorPosM: anchorPos,
         formula: dom.corrFormula.textContent,
-        signals: signals.list.map((x) => ({ stage: x.stage, label: x.label, detail: x.detail, active: x.active, weight: x.weight })),
-        confidence: signals.list.reduce((a, x) => a + (x.active ? x.weight : 0), 0),
+        signals: signals.list.map((x) => ({ stage: x.stage, label: x.label, detail: x.detail, active: x.active })),
         missingLps: signals.branch.missing
       };
     },

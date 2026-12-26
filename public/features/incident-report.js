@@ -79,10 +79,10 @@
     <div><dt>Dig spot (GPS)</dt><dd><a href="${maps}">${inc.lat.toFixed(5)}, ${inc.lng.toFixed(5)}</a></dd></div>
     <div><dt>Accuracy</dt><dd>within about ${inc.accuracyM} m${inc.offByM !== null ? ` (off by ${inc.offByM < 1 ? "under 1" : inc.offByM} m)` : ""}</dd></div>
     <div><dt>Water lost</dt><dd>${num(inc.lossLph)} litres an hour</dd></div>
-    <div><dt>Found in</dt><dd>${inc.foundMinutes} min (leak began ${esc(inc.startedAt)})</dd></div>
+    <div><dt>Alert after</dt><dd>${inc.alertMinutes} min (leak began ${esc(inc.startedAt)})</dd></div>
     <div><dt>Pipe</dt><dd>${esc(inc.pipeText)}</dd></div>
     <div><dt>Saved by fixing</dt><dd>${esc(savings)}</dd></div>
-    <div><dt>Confidence</dt><dd>${inc.confidence}%</dd></div>
+    <div><dt>Checks that agree</dt><dd>${inc.signals.filter((s) => s.active).length} of ${inc.signals.length}</dd></div>
     <div><dt>Resident reports</dt><dd>${reports ? `${reports} on the map` : "none"}</dd></div>
   </dl>
 
