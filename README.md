@@ -122,7 +122,7 @@ LeakLens-Abstract.md   Two-page abstract (editable source)
 LeakLens-Abstract.pdf  Two-page abstract
 LeakLens-Research.md   Chennai research and design notes (editable source)
 LeakLens Project and Chennai Research.pdf   The same, as a PDF
-Leaklens.pptx          Pitch deck (7 slides)
+Leaklens.pptx          Pitch deck (10 slides)
 docs/                  Screenshots used in the README, abstract and deck
 ```
 
